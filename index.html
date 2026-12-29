@@ -1,0 +1,1184 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viz Lab</title>
+<style>
+:root{color-scheme:light;--bg:#f5f6f8;--surface:#fff;--text:#191919;--sub:#666;--grid:#ececee;--line:#e2e3e6;--band:rgba(25,25,25,.06);--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101011;--surface:#191919;--text:#efefef;--sub:#9c9c9c;--grid:#262628;--line:#333336;--band:rgba(255,255,255,.08);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI",sans-serif}
+main{max-width:none;margin:0;padding:20px 20px 40px}
+header,.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0 8px 0 0}
+#status{color:var(--sub)}
+.sp{flex:1}
+select,input,button,a.btn{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 11px;text-decoration:none}
+button{cursor:pointer}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:18px;width:min(640px,94vw)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog h2{font-size:16px;margin:0 0 12px}
+dialog label{display:block;margin:0 0 10px;color:var(--sub);font-size:12px}
+dialog input{display:block;width:100%;margin-top:3px;color:var(--text)}
+dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+#cerr{color:#e5484d;min-height:20px;margin:0 0 6px;font-size:13px}
+button.on{border-color:var(--text);font-weight:600}
+#focusonly.on{border-color:var(--s1);color:var(--s1)}   /* same blue as the Watch this chips */
+.bar{margin:14px 0}
+#cmd{flex:1;min-width:240px;font-family:ui-monospace,Menlo,monospace}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:var(--surface);border-radius:12px;padding:14px}
+.wide{grid-column:1/-1}
+.ptbl{width:100%;font-size:13px}.ptbl th,.ptbl td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}.ptbl th{color:var(--sub);font-weight:500;font-size:12px}
+.ptbl td.n,.ptbl th.n{text-align:right}.ptbl tr:last-child td{border-bottom:0}.ptbl code{font:12.5px ui-monospace,Menlo,monospace}
+.ptbl tr.victim td{background:color-mix(in srgb,var(--s4) 12%,transparent)}.ptbl .tag{margin-left:6px}
+.card.focus{border-color:var(--s1);box-shadow:inset 0 0 0 2px var(--s1)}   /* inset: an outer shadow peeks out beside the sticky Time machine when scrolling */
+.card.focus>h2::after{content:"Watch this";font-size:11px;font-weight:600;line-height:16px;padding:0 7px;border-radius:99px;color:var(--s1);border:1px solid var(--s1);margin-left:4px}
+.focuslist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 12px;margin-top:6px}
+.focuslist label{display:flex;align-items:center;gap:6px;margin:0;font-weight:400;color:var(--text);font-size:12.5px}
+.about p{margin:8px 0;color:var(--sub);font-size:13px;line-height:1.5}.about b{display:block;color:var(--text);font-size:12px;letter-spacing:.02em;margin-bottom:2px}
+.pnote{color:var(--sub);font-size:12px;margin:4px 0 8px}
+h2{font-size:14px;margin:0 0 4px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--sub);font-size:13px;min-height:20px}
+.legend b{color:var(--text);font-variant-numeric:tabular-nums}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+svg{display:block;width:100%;overflow:visible;touch-action:none}
+svg text{fill:var(--sub);font-size:11px}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{color:var(--sub);font-weight:500;font-size:12px}
+td.c,th.c{text-align:left;white-space:normal;font-family:ui-monospace,Menlo,monospace;min-width:240px;word-break:break-all}
+tbody tr{cursor:pointer}
+pre{margin:10px 0 0;background:var(--bg);border-radius:8px;padding:10px;white-space:pre-wrap;max-height:220px;overflow:auto}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--sub)}
+.dot.running{background:var(--s3)}
+.mdot{display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--s1)}
+#clist td,#clist th{text-align:left}
+#clist td.n{font-family:ui-monospace,Menlo,monospace}
+#clist td.act{text-align:right;white-space:nowrap}
+#clist button{padding:3px 10px;font-size:13px;margin-left:4px}
+#clist button.del{color:#e5484d;border-color:#e5484d55}
+#clist tbody tr{cursor:default}
+.tm{margin-bottom:12px}
+.tm .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tm .row+.row{margin-top:10px}
+#tm{flex:1;min-width:200px;accent-color:var(--s1);padding:0}
+#rec.on{border-color:#e5484d;color:#e5484d;font-weight:600}
+.tm .when{font-variant-numeric:tabular-nums;min-width:130px;text-align:right}
+.tm .mode{color:var(--sub);font-size:13px}
+.tm .mode b{color:var(--text)}
+.card h2{display:flex;align-items:center;gap:6px}
+button.i{width:18px;height:18px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:italic 600 12px/1 Georgia,serif;color:var(--sub)}
+button.i[aria-expanded=true]{color:var(--text);border-color:var(--text)}
+.info{margin:2px 0 10px;padding:8px 12px;background:var(--bg);border-radius:8px;font-size:12.5px;font-weight:400}
+.info .ir{display:flex;gap:8px;padding:5px 0}
+.info .ir+.ir{border-top:1px solid var(--grid)}
+.info .sw{flex:none;width:10px;height:3px;border-radius:2px;margin-top:9px}
+.info b{font-weight:600}
+.info code{font:12px ui-monospace,Menlo,monospace;background:var(--surface);border-radius:4px;padding:1px 5px;word-break:break-all}
+.info .d{color:var(--sub);margin-top:2px}
+.info .foot{color:var(--sub);padding-top:6px;border-top:1px solid var(--grid)}
+.sec{margin-top:26px}
+.sechead{margin-bottom:2px}
+.sech{display:flex;align-items:center;gap:8px;font-size:18px;margin:0}
+.secsub{margin:2px 0 0;color:var(--sub);font-size:13px}
+.sec>.info{margin:8px 0}
+.grp{font-size:13px;font-weight:600;margin:18px 0 8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.hint{font:400 12px ui-monospace,Menlo,monospace;color:var(--sub)}
+.legend i.dash{width:14px;background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
+.stop{padding:2px 10px;font-size:13px;color:#e5484d;border-color:#e5484d55}
+.sact button,.envrow button{box-sizing:border-box;height:32px;padding:0 14px;font-size:13.5px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.top{position:sticky;top:0;z-index:20;background:var(--bg);margin:-20px -16px 0;padding:14px 16px 2px;border-bottom:1px solid var(--line)}
+.top .bar{margin:10px 0 10px}
+.tabs{display:flex;gap:2px;margin:2px 0 -1px}
+.tab{border:none;background:none;padding:8px 14px;border-bottom:2px solid transparent;border-radius:0;color:var(--sub);font-weight:500}
+.tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--s1)}
+.scen{display:grid;grid-template-columns:var(--leftW,480px) minmax(0,1fr);gap:14px;margin-top:16px;align-items:start}
+.slist{position:sticky;top:calc(var(--topH,140px) + 12px);max-height:calc(100vh - var(--topH,140px) - 24px);overflow:auto;padding-right:2px}
+.slist input[type=search]{width:100%}
+.slist .row2{margin:8px 0}.slist .dd{display:block}.slist .ddbtn{width:100%;justify-content:space-between}.slist .ddbtn b{margin-right:auto;margin-left:2px}.slist .ddmenu{right:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{padding:3px 10px;font-size:12.5px;border-radius:99px}
+.chip.on{border-color:var(--text);font-weight:600}
+.scat{margin:14px 0 4px;color:var(--sub);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.sitem{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:none}
+.sitem+.sitem{margin-top:7px;position:relative}.sitem+.sitem::before{content:'';position:absolute;left:10px;right:10px;top:-4px;border-top:1px solid var(--line)}
+.sitem .t{display:flex;align-items:center;gap:8px}.sitem .t .tt{min-width:0;overflow-wrap:anywhere}.catchip{flex:none;font-size:11px;line-height:16px;padding:0 7px;border:1px solid var(--line);border-radius:99px;color:var(--sub);font-weight:500;white-space:nowrap}
+.sitem[aria-current=true]{background:var(--surface);border-color:var(--line)}
+.sitem .t{font-weight:500}.sitem .m{color:var(--sub);font-size:12px}
+.badge{display:inline-block;font-size:11px;line-height:16px;border-radius:6px;padding:0 6px;border:1px solid var(--line);color:var(--sub)}
+.badge.verified{color:var(--s3);border-color:var(--s3)}.badge.from-docs{color:var(--s1);border-color:var(--s1)}.badge.draft{color:var(--s4);border-color:var(--s4)}
+.ideas{margin-top:14px;color:var(--sub);font-size:13px}.ideas ul{padding-left:18px}
+#sdetail .card{margin-bottom:12px}
+#sdetail h3{font-size:14px;margin:0 0 6px}#sdetail h4{font-size:13px;margin:10px 0 2px}
+.shead{display:flex;align-items:center;gap:10px}.stitle{font-size:18px;line-height:1.3;margin:0;flex:1 1 0;min-width:0;overflow-wrap:anywhere}.shead .badge,.shead .back{flex:none;white-space:nowrap}
+.ssub{color:var(--sub);margin:4px 0}
+.cmd{margin:6px 0;background:var(--bg);border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;font:12.5px/1.45 ui-monospace,Menlo,monospace}
+.sout{margin:6px 0 0;background:var(--bg);border-radius:8px;padding:8px 10px;white-space:pre-wrap;max-height:260px;overflow:auto;font:12px/1.4 ui-monospace,Menlo,monospace}
+.envrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.warnbox{margin:10px 0;border:1px solid var(--s4);border-radius:8px;padding:8px 12px;background:rgba(242,166,0,.08);font-size:13px}.warnbox ul{margin:4px 0 0;padding-left:18px}
+.err{color:#e5484d;margin:6px 0 0}
+#sdetail textarea{width:100%;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical}
+.steps{padding-left:20px;margin:6px 0 0}.steps li{margin:0 0 14px}
+.srow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.sact{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.res{color:var(--sub);font-size:12.5px}
+.rep{display:inline-flex;align-items:center;gap:5px;color:var(--sub);font-size:12.5px;margin-left:4px}
+.rep input{box-sizing:border-box;width:52px;height:32px;padding:0 6px;text-align:center;font-size:13px}.rep .gapin{width:56px}
+.repstat{color:var(--s1);font-size:12.5px}
+.sline{display:flex;gap:12px;align-items:baseline;min-height:20px;margin-top:6px;white-space:nowrap;overflow:hidden}   /* fixed height: result and progress never move the layout */
+.allrow{display:flex;align-items:center;gap:10px;margin:2px 0 2px;flex-wrap:wrap}.allrow button,.rep{white-space:nowrap}.allrow button{box-sizing:border-box;height:32px;padding:0 14px;font-size:13.5px}
+.allrow .hintx{color:var(--sub);font-size:12.5px}
+#sdetail button.del,.envrow button.del{color:#e5484d;border-color:#e5484d55}
+@media (max-width:900px){.scen{grid-template-columns:1fr}.slist{position:static;max-height:none}}
+#layout.split{display:grid;grid-template-columns:var(--leftW,480px) 14px minmax(0,1fr);gap:0;align-items:start;margin-top:16px}
+#layout.split #pg-scen{order:1;position:sticky;top:calc(var(--topH,140px) + 12px);max-height:calc(100vh - var(--topH,140px) - 24px);overflow:auto;padding-right:4px}
+#layout.split #pg-monitor{order:3;min-width:0;padding-left:10px}
+#layout.split #charts{padding-top:14px}
+#layout.split #resizer{order:2;display:block}
+#layout.split #pg-monitor>.card:first-child{display:none}
+#layout.split #tmcard{position:sticky;top:calc(var(--topH,140px) + 12px);z-index:5}
+#layout.split #tmcard{background:transparent}
+#layout.split #tmcard::before{content:"";position:absolute;left:0;right:0;top:-12px;bottom:-12px;background:var(--bg);border-bottom:1px solid var(--line);z-index:-1}
+#layout.split #tmcard::after{content:"";position:absolute;inset:0;border-radius:12px;background:var(--surface);z-index:-1}
+#layout.split .scen{display:block;margin-top:0}
+#layout.split #sdetail>.card:first-child,#layout.split #tmcard{margin-top:0}
+#layout.split #pg-monitor #charts .sec:first-child{margin-top:0}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sub) 45%,transparent) transparent}
+::-webkit-scrollbar{width:6px;height:6px;background:transparent}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--sub) 45%,transparent);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--sub)}
+.sfilters{position:sticky;top:0;z-index:3;background:var(--bg);padding:2px 0 4px}
+.steps li.hit .cmd{box-shadow:inset 0 0 0 2px var(--s1)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:50;max-width:min(560px,92vw);background:var(--text);color:var(--bg);padding:9px 14px;border-radius:8px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#toast[hidden]{display:none}
+.dd{position:relative;flex:0 0 auto}.tm .dd{max-width:100%}
+.ddbtn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.ddbtn .ddk{color:var(--sub);font-weight:400}.ddbtn b{font-weight:600;min-width:3.2em;text-align:left}
+.dd.left .ddmenu{left:0;right:auto;max-width:min(440px,80vw);max-height:300px;overflow:auto}
+.dd.left .ddbtn{max-width:100%}.dd.left .ddbtn b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ddbtn svg{width:12px;height:12px;flex:none;color:var(--sub);transition:transform .15s}.ddbtn[aria-expanded=true] svg{transform:rotate(180deg)}
+.ddmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:100%;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14)}
+.ddmenu[hidden]{display:none}
+.ddmenu li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.ddmenu li:hover,.ddmenu li.act{background:var(--band)}
+.ddmenu li[aria-selected=true]{font-weight:600}
+.ddmenu li[aria-selected=true]::after{content:"";width:6px;height:10px;margin-right:2px;border:solid var(--s1);border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px)}
+.ddmenu li:not([aria-selected=true])::after{content:"";width:6px}
+.rec .rechead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.rectbl{overflow:auto}
+.rectbl table{width:100%;border-collapse:collapse}
+.rectbl th,.rectbl td{text-align:left}
+.rectbl th{color:var(--sub);font-weight:500;font-size:12.5px;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.rectbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.rectbl td.num,.rectbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+.rectbl tr:last-child td{border-bottom:none}
+.rectbl tr.sel td{background:var(--band)}
+.rectbl .ck{width:34px}.rectbl input[type=checkbox]{accent-color:var(--s1);width:15px;height:15px;cursor:pointer}
+.rectbl td.act{text-align:right}.rectbl td.act button{padding:3px 10px;font-size:13px}.rectbl td.act button+button{margin-left:6px}
+.livetag{display:inline-block;font-size:11px;line-height:16px;border-radius:6px;padding:0 6px;border:1px solid #e5484d;color:#e5484d;margin-left:8px}
+#recdel:disabled{opacity:.45;cursor:default}
+#resizer{display:none;align-self:stretch;position:sticky;top:calc(var(--topH,140px) + 12px);height:calc(100vh - var(--topH,140px) - 24px);cursor:col-resize;touch-action:none;outline:none}
+#resizer::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:2px;border-radius:2px;background:var(--line);transition:background .15s}
+#resizer:hover::before,#resizer:focus-visible::before,#resizer.drag::before{background:var(--s1)}
+.back{margin-left:0;padding:4px 10px;font-size:13px}
+.shead .editbtn{flex:none;padding:4px 10px;font-size:13px}
+.edform label{display:block;margin:10px 0 0;font-size:12px;color:var(--sub);font-weight:600}
+.edform input[type=text]{width:100%;margin-top:4px}
+.edform textarea{margin-top:4px}
+.edform textarea.mono{font:12.5px/1.45 ui-monospace,Menlo,monospace}
+.edstep{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
+.edstep input.e-desc{width:100%;margin:0}.edstep .meta{display:flex;align-items:center;gap:8px;margin:6px 0 0}.edstep .meta .sp{flex:1}.edstep textarea{margin-top:6px}
+.edstep .lock{font-size:12px;color:var(--sub);margin:6px 0 0}
+.edbar{display:flex;gap:8px;align-items:center;margin-top:14px}.edbar .sp{flex:1}
+@media (max-width:1000px){#layout.split #resizer{display:none}#layout.split{display:block}#layout.split #pg-scen{position:static;max-height:none}}
+.empty{color:var(--sub);padding:10px 0}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="top">
+<header>
+  <h1>Viz Lab</h1>
+  <div id="target" class="left"></div>
+  <button id="newbtn" type="button">+ Container</button>
+  <span id="status"></span><span class="sp"></span>
+  <button type="button" id="ovl" title="Draw the whole-VM value of the same thing as a dashed line on the container charts">VM overlay</button>
+  <div id="win"></div>
+  <a class="btn" href="/export.csv">Save CSV</a>
+</header>
+<form class="bar" id="form">
+  <input id="cmd" autocomplete="off" spellcheck="false" aria-label="Command to run in the container">
+  <button>Run</button>
+</form>
+<nav class="tabs" role="tablist" aria-label="Pages">
+  <button type="button" class="tab" id="tabMon" role="tab" aria-selected="true">Monitor</button>
+  <button type="button" class="tab" id="tabScen" role="tab" aria-selected="false">Scenarios</button>
+  <button type="button" class="tab" id="tabRec" role="tab" aria-selected="false">Recordings</button>
+</nav>
+</div>
+<div id="layout">
+<div id="pg-monitor">
+<div class="card" style="margin-bottom:12px">
+  <div class="bar" style="margin:0 0 6px"><h2 style="margin:0">Containers</h2><span class="sp"></span><button type="button" id="newbtn2">+ Create container</button></div>
+  <div class="tbl"><table id="clist"><thead><tr><th>Name</th><th>Image</th><th>State</th><th>Memory limit</th><th>swap</th><th>CPU</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div>
+  <div class="empty" id="cempty" hidden>No containers yet. Create one with the button above.</div>
+</div>
+<div class="card tm" id="tmcard">
+  <div class="row">
+    <h2 style="margin:0">Time machine</h2>
+    <button type="button" id="rec">○ Start recording</button>
+    <div id="archdd" class="left"></div>
+    <button type="button" id="golive" hidden>Back to live</button>
+    <button type="button" id="focusonly" hidden title="Show only the graphs this scenario asks you to watch">Watch this only</button>
+    <span class="sp"></span>
+    <span class="mode" id="mode"></span>
+  </div>
+  <div class="row">
+    <button type="button" id="play" aria-label="Play">▶</button>
+    <input type="range" id="tm" min="0" max="0" value="0" step="1" aria-label="Time to view">
+    <span class="when" id="when"></span>
+    <div id="speeddd" class="left"></div>
+  </div>
+</div>
+<div id="charts"></div>
+<div class="card" style="margin-top:12px">
+  <h2>Commands run <button type="button" class="i" aria-expanded="false" aria-label="Where this value comes from">i</button></h2>
+  <div class="info" id="tinfo" hidden></div>
+  <div class="legend">Values are the difference between just before and just after each command. Click a row to see its output. Commands run in a terminal as run 'command' show up here too.</div>
+  <div class="tbl"><table><thead><tr><th>#</th><th class="c">Command</th><th>Duration</th><th>Exit</th><th>Peak current</th><th>Scanned (pgscan)</th><th>Reclaimed (pgsteal)</th><th>direct / kswapd</th><th>Memory stall</th><th>CPU throttle</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <pre id="out" hidden></pre>
+</div>
+</div>
+<div id="pg-scen" hidden>
+  <div class="scen">
+    <aside class="slist" id="slist">
+      <div class="sfilters"><input id="sq" type="search" placeholder="Search scenarios" aria-label="Search scenarios" autocomplete="off">
+      <div class="chips" id="scats"></div></div>
+      <div id="slistbox"><div class="empty">Open this tab to load the scenarios.</div></div>
+      <details class="ideas"><summary>Not reproduced yet</summary><ul id="sideas"></ul></details>
+    </aside>
+    <section id="sdetail"><div class="card"><h2 class="stitle">Reproduce a situation, step by step</h2>
+      <p class="ssub">Pick a scenario on the left. Each one creates its own container (or cluster) and runs a few commands you can read first. When you open one, its graphs appear next to the steps so you can watch them move while you run.</p>
+      <ol class="ssub"><li>Start the environment, then run the steps one at a time.</li><li>Watch the graphs on the right while the steps run.</li><li>Clean up when you are done. Only things this scenario created are removed.</li></ol>
+      <p class="ssub">Host commands and everything a scenario runs come from <code>scenarios.json</code>, never from this page. Read it like code before you trust it.</p></div></section>
+  </div>
+</div>
+<div id="pg-rec" hidden>
+  <div class="card rec">
+    <div class="rechead">
+      <h2 style="margin:0">Recordings</h2><span class="ssub" id="recsum"></span><span class="sp"></span>
+      <div id="reccont" class="left"></div>
+      <button type="button" id="recdel" class="del" disabled>Delete selected</button>
+    </div>
+    <div class="rectbl"><table>
+      <thead><tr><th class="ck"><input type="checkbox" id="recall" aria-label="Select all shown"></th><th>Container</th><th>Started</th><th>Length</th><th class="num">Size</th><th></th></tr></thead>
+      <tbody id="recrows"></tbody>
+    </table></div>
+    <p class="ssub" id="recempty" hidden>No recordings.</p>
+    <p class="ssub">A recording is written while a container is measured. The one being written right now cannot be deleted.</p>
+  </div>
+</div>
+<div id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the scenario and graph panels" tabindex="0" title="Drag to resize"></div>
+</div>
+</main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg"><form id="cform" method="dialog">
+  <h2>Create container</h2>
+  <label>Name<input id="c_name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" maxlength="63" placeholder="e.g. lab1" autocomplete="off"></label>
+  <label>Image<input id="c_image" required value="python:3.12-slim" autocomplete="off" spellcheck="false"></label>
+  <div class="two">
+    <label>Memory limit (MB, empty = unlimited)<input id="c_mem" type="number" min="6" value="300"></label>
+    <label>Extra swap (MB, 0 = no swap)<input id="c_swap" type="number" min="0" value="0"></label>
+  </div>
+  <label>CPUs (cores, empty = unlimited)<input id="c_cpu" type="number" min="0.01" step="any" placeholder="e.g. 1.5"></label>
+  <div id="cerr"></div>
+  <div class="btns"><button type="button" id="ccancel">Cancel</button><button id="cok">Create</button></div>
+</form></dialog>
+<script>
+const MB=1048576, PAGE=4096;
+let session=-1, samples=[], marks=[], outputs={}, windowSec=60, hover=null, open=null;
+let ovl=false, viewEnd=null, arch=null, playing=false, rec=false, dragging=false, view=[], vmarks=[], tMin=0, tMax=0;
+const $=id=>document.getElementById(id);
+const rate=(k,f)=>(s,p)=>p&&s[k]!=null&&p[k]!=null&&s.t>p.t?Math.max(0,s[k]-p[k])/(s.t-p.t)*f:null;
+// faults per second: minor = all page faults minus the ones that had to read from disk (major)
+const faultRate=(all,maj,kind)=>(s,p)=>{ if(!p||!(s.t>p.t)||s[all]==null||p[all]==null||s[maj]==null||p[maj]==null)return null;
+  const dM=Math.max(0,s[maj]-p[maj]), dA=Math.max(0,s[all]-p[all]); return (kind==='major'?dM:Math.max(0,dA-dM))/(s.t-p.t); };
+const val=k=>s=>s[k]==null?null:s[k]/MB;
+// ---- value helpers: each takes the current sample s and the previous visible sample p
+const inst=(k,f)=>s=>s[k]==null?null:s[k]*f;
+const rateSum=(ks,f)=>(s,p)=>{ if(!p||!(s.t>p.t))return null; let a=0,b=0; for(const k of ks){ if(s[k]==null||p[k]==null)return null; a+=s[k]; b+=p[k]; } return Math.max(0,a-b)/(s.t-p.t)*f; };
+const cpuPct=k=>(s,p)=>{ if(!p||s.vm_cpu_total==null||p.vm_cpu_total==null||s[k]==null)return null; const dt=s.vm_cpu_total-p.vm_cpu_total; return dt>0?Math.max(0,(s[k]-p[k])/dt*100):null; };
+const vmCores=(s,p)=>{ if(!p||s.vm_cpu_total==null||p.vm_cpu_total==null||!(s.t>p.t))return null; // USER_HZ is 100 ticks/s
+  const busy=(s.vm_cpu_total-s.vm_cpu_idle-s.vm_cpu_wait)-(p.vm_cpu_total-p.vm_cpu_idle-p.vm_cpu_wait); return Math.max(0,busy)/100/(s.t-p.t); };
+const vmSwapUsed=s=>s.vm_swaptotal==null?null:(s.vm_swaptotal-s.vm_swapfree)/MB;
+const perIO=(ms,ios)=>(s,p)=>{ if(!p||s[ms]==null||p[ms]==null)return null; const n=s[ios]-p[ios]; return n>0?Math.max(0,s[ms]-p[ms])/n:0; };   // iostat await: ms per completed I/O
+const perSec=(k,f)=>(s,p)=>{ if(!p||s[k]==null||p[k]==null||!(s.t>p.t))return null; return Math.max(0,s[k]-p[k])/(s.t-p.t)/1000*f; };       // ms counters -> fraction of a second
+const SCAN=['vm_pgscan_direct','vm_pgscan_kswapd'], STEAL=['vm_pgsteal_direct','vm_pgsteal_kswapd'];
+// sec: c = container (cgroup), v = whole VM (/proc).  grp: mem / cpu / disk.  ovl: dashed VM lines drawn on a container chart [name, fn, colour index of the matching series]
+const CHARTS=[
+ // ===== Container =====
+ {sec:'c',grp:'mem',title:'Memory (MB)',wide:true,h:230,limit:'max',series:[['current',val('cur')],['anon',val('anon')],['file',val('file')],['dirty',val('dirty')]],
+  ovl:[['anon',val('vm_anon'),1],['cache',val('vm_cache'),2],['dirty',val('vm_dirty'),3]],ovfile:'/proc/meminfo → AnonPages, Cached, Dirty'},
+ {sec:'c',grp:'mem',title:'Page reclaim (MB/s)',series:[['pgscan (scanned)',rate('pgscan',PAGE/MB)],['pgsteal (reclaimed)',rate('pgsteal',PAGE/MB)]],
+  ovl:[['pgscan',rateSum(SCAN,PAGE/MB),0],['pgsteal',rateSum(STEAL,PAGE/MB),1]],ovfile:'/proc/vmstat → pgscan_*, pgsteal_*'},
+ {sec:'c',grp:'mem',title:'pgscan by source (MB/s)',series:[['direct',rate('scan_direct',PAGE/MB)],['kswapd (background)',rate('scan_kswapd',PAGE/MB)]],
+  ovl:[['direct',rate('vm_pgscan_direct',PAGE/MB),0],['kswapd',rate('vm_pgscan_kswapd',PAGE/MB),1]],ovfile:'/proc/vmstat → pgscan_direct, pgscan_kswapd'},
+ {sec:'c',grp:'mem',title:'Memory stall (PSI, ms/s)',series:[['some',rate('mem_some',1e-3)],['full',rate('mem_full',1e-3)]],
+  ovl:[['VM some',rate('vm_mem_some',1e-3),0],['VM full',rate('vm_mem_full',1e-3),1]],ovfile:'/proc/pressure/memory → some, full total'},
+ {sec:'c',grp:'mem',title:'swap (MB)',series:[['swap',val('swap')]],
+  ovl:[['swap used',vmSwapUsed,0]],ovfile:'/proc/meminfo → SwapTotal − SwapFree'},
+ {sec:'c',grp:'mem',title:'swap in / out (MB/s)',series:[['swap in',rate('swpin',PAGE/MB)],['swap out',rate('swpout',PAGE/MB)]],
+  ovl:[['VM swap in',rate('vm_pswpin',PAGE/MB),0],['VM swap out',rate('vm_pswpout',PAGE/MB),1]],ovfile:'/proc/vmstat → pswpin, pswpout'},
+ {sec:'c',grp:'mem',title:'Page faults (/s)',series:[['minor',faultRate('fault','majfault','minor')],['major',faultRate('fault','majfault','major')]],
+  ovl:[['VM minor',faultRate('vm_pgfault','vm_pgmajfault','minor'),0],['VM major',faultRate('vm_pgfault','vm_pgmajfault','major'),1]],ovfile:'/proc/vmstat → pgfault, pgmajfault'},
+ {sec:'c',grp:'cpu',title:'CPU usage (cores)',series:[['cores used',rate('usage_usec',1e-6)]],
+  ovl:[['cores used',vmCores,0]],ovfile:'/proc/stat → cpu line (non-idle ticks ÷ 100)'},
+ {sec:'c',grp:'cpu',title:'Stalled by CPU limit (ms/s)',series:[['throttled',rate('throttled_usec',1e-3)]]},
+ {sec:'c',grp:'cpu',title:'CPU stall (PSI, ms/s)',series:[['some',rate('cpu_some',1e-3)],['full',rate('cpu_full',1e-3)]],
+  ovl:[['VM some',rate('vm_cpu_some',1e-3),0],['VM full',rate('vm_cpu_full',1e-3),1]],ovfile:'/proc/pressure/cpu → some, full total'},
+ {sec:'c',grp:'disk',title:'Disk (MB/s)',series:[['read',rate('rbytes',1/MB)],['write',rate('wbytes',1/MB)]],
+  ovl:[['read',rate('vm_rsect',512/MB),0],['write',rate('vm_wsect',512/MB),1]],ovfile:'/proc/diskstats → sectors read / written × 512'},
+ {sec:'c',grp:'disk',title:'I/O stall (PSI, ms/s)',series:[['some',rate('io_some',1e-3)],['full',rate('io_full',1e-3)]],
+  ovl:[['VM some',rate('vm_io_some',1e-3),0],['VM full',rate('vm_io_full',1e-3),1]],ovfile:'/proc/pressure/io → some, full total'},
+ // ===== VM =====
+ {sec:'v',grp:'mem',title:'VM memory (MB)',wide:true,h:230,limit:'vm_total',limitLabel:'total',series:[['free',val('vm_free')],['buff',val('vm_buff')],['cache',val('vm_cache')],['anon',val('vm_anon')]]},
+ {sec:'v',grp:'mem',title:'VM dirty & writeback (MB)',series:[['Dirty',val('vm_dirty')],['Writeback',val('vm_wb')]]},
+ {sec:'v',grp:'mem',title:'VM page reclaim (MB/s)',series:[['pgscan (scanned)',rateSum(SCAN,PAGE/MB)],['pgsteal (reclaimed)',rateSum(STEAL,PAGE/MB)]]},
+ {sec:'v',grp:'mem',title:'VM pgscan by source (MB/s)',series:[['direct',rate('vm_pgscan_direct',PAGE/MB)],['kswapd (background)',rate('vm_pgscan_kswapd',PAGE/MB)]]},
+ {sec:'v',grp:'mem',title:'VM swap used (MB)',series:[['swpd',vmSwapUsed]]},
+ {sec:'v',grp:'mem',title:'VM page faults (/s)',series:[['minor',faultRate('vm_pgfault','vm_pgmajfault','minor')],['major',faultRate('vm_pgfault','vm_pgmajfault','major')]]},
+ {sec:'v',grp:'mem',title:'VM swap I/O (MB/s)',series:[['si (swap in)',rate('vm_pswpin',PAGE/MB)],['so (swap out)',rate('vm_pswpout',PAGE/MB)]]},
+ {sec:'v',grp:'mem',title:'VM memory stall (PSI, ms/s)',series:[['some',rate('vm_mem_some',1e-3)],['full',rate('vm_mem_full',1e-3)]]},
+ {sec:'v',grp:'cpu',title:'VM CPU (%)',series:[['us',cpuPct('vm_cpu_user')],['sy',cpuPct('vm_cpu_sys')],['wa',cpuPct('vm_cpu_wait')],['st',cpuPct('vm_cpu_steal')]]},
+ {sec:'v',grp:'cpu',title:'VM run queue (processes)',series:[['r (running)',inst('vm_run',1)],['b (blocked)',inst('vm_blocked',1)]]},
+ {sec:'v',grp:'cpu',title:'VM interrupts & context switches (/s)',series:[['in (interrupts)',rate('vm_intr',1)],['cs (context switches)',rate('vm_ctxt',1)]]},
+ {sec:'v',grp:'cpu',title:'VM CPU stall (PSI, ms/s)',series:[['some',rate('vm_cpu_some',1e-3)],['full',rate('vm_cpu_full',1e-3)]]},
+ {sec:'v',grp:'disk',title:'VM disk throughput (MB/s)',series:[['read (rkB/s)',rate('vm_rsect',512/MB)],['write (wkB/s)',rate('vm_wsect',512/MB)]]},
+ {sec:'v',grp:'disk',title:'VM disk IOPS (/s)',series:[['r/s',rate('vm_rios',1)],['w/s',rate('vm_wios',1)]]},
+ {sec:'v',grp:'disk',title:'VM disk latency (ms)',series:[['r_await',perIO('vm_rms','vm_rios')],['w_await',perIO('vm_wms','vm_wios')]]},
+ {sec:'v',grp:'disk',title:'VM disk utilization (%)',series:[['%util',perSec('vm_ticks',100)]]},
+ {sec:'v',grp:'disk',title:'VM disk queue size (aqu-sz)',series:[['aqu-sz',perSec('vm_aqu',1)]]},
+ {sec:'v',grp:'disk',title:'VM I/O stall (PSI, ms/s)',series:[['some',rate('vm_io_some',1e-3)],['full',rate('vm_io_full',1e-3)]]},
+];
+const SECS=[
+ {id:'c',name:'Container',sub:"This container only, read from its cgroup (/sys/fs/cgroup). Dashed lines are the whole-VM value of the same thing (toggle “VM overlay”).",
+  hints:{mem:'memory.* files',cpu:'cpu.* files',disk:'io.* files'}},
+ {id:'v',name:'VM',sub:'The whole Linux VM that Docker runs every container in (not just this container, and not your Mac), read from /proc. These are the numbers vmstat and iostat print: try vmstat 1 and iostat -x 1.',
+  hints:{mem:'vmstat: swpd free buff cache si so',cpu:'vmstat: r b in cs us sy id wa st',disk:'iostat -x: r/s w/s rkB/s wkB/s r_await w_await aqu-sz %util'},info:true},
+];
+const GRPS=[['mem','Memory'],['cpu','CPU'],['disk','Disk']];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CG='Read every 0.5 s from files under /sys/fs/cgroup/ (cgroup v2) inside the container. Cumulative counters are drawn as per-second increases.';
+const CGV='Read every 0.5 s from /proc/meminfo, /proc/vmstat, /proc/stat, /proc/diskstats and /proc/pressure/* inside the container. In a container these files describe the whole Linux VM. Cumulative counters are drawn as per-second increases.';
+const PSI=(file,what)=>[['some',file,'some → total',`Cumulative time (µs) during which at least one task was stalled waiting for ${what}`],
+  ['full',file,'full → total',`Cumulative time (µs) during which all non-idle tasks were stalled waiting for ${what} at the same time, so nothing useful ran`+(what==='CPU'&&file.startsWith('/proc')?'. For the whole system the kernel always reports 0 here':'')]];
+const INFO={
+ 'Memory (MB)':[
+  ['current','memory.current','','All memory the container uses right now (anon + file + kernel memory, etc.)'],
+  ['anon','memory.stat','anon','Anonymous memory such as heap and stack. There is no backing file, so swap is the only place it can go'],
+  ['file','memory.stat','file','Page cache: file contents read from disk, reclaimed when memory is needed'],
+  ['dirty','memory.stat','file_dirty','Cache not yet written to disk. It must be written before it can be reclaimed'],
+  ['limit (dashed)','memory.max','','The container memory limit. No line is drawn when it is max (unlimited)']],
+ 'Page reclaim (MB/s)':[
+  ['pgscan (scanned)','memory.stat','pgscan','Amount scanned while looking for pages to reclaim (direct + kswapd). Pages × 4 KB'],
+  ['pgsteal (reclaimed)','memory.stat','pgsteal','Amount actually reclaimed. Much less than scanned means a lot of wasted work']],
+ 'pgscan by source (MB/s)':[
+  ['direct','memory.stat','pgscan_direct','Scanned by the allocating process itself. Non-zero means that process was stalled'],
+  ['kswapd (background)','memory.stat','pgscan_kswapd','Scanned ahead of time by the background kswapd']],
+ 'Memory stall (PSI, ms/s)':PSI('memory.pressure','memory'),
+ 'swap (MB)':[['swap','memory.swap.current','','Memory currently pushed out to swap']],
+ 'Processes (OOM score)':[
+  ['PID / Process','/proc/<pid>/comm','','Every process inside this container, read once a second. The collector itself is left out'],
+  ['Memory','/proc/<pid>/statm','2nd field (resident pages)','Resident memory (RSS) of the process: pages × 4 KB'],
+  ['oom_score','/proc/<pid>/oom_score','','How much the kernel wants to kill this process when memory runs out: roughly its share of the memory limit (0 to 1000), plus oom_score_adj. The highest score is killed first'],
+  ['oom_score_adj','/proc/<pid>/oom_score_adj','','-1000 to 1000, set by whoever started the process. It is added to the score: 1000 means kill me first, -1000 means never kill me']],
+ 'Page faults (/s)':[
+  ['minor','memory.stat','pgfault − pgmajfault','Page faults that were fixed without disk I/O: the page was already in memory (page cache, or first touch of a new anonymous page). Cheap, and normal for any running program'],
+  ['major','memory.stat','pgmajfault','Page faults that had to read from disk or swap. Slow. A steady rate means the working set no longer fits in memory']],
+ 'swap in / out (MB/s)':[
+  ['swap in','memory.stat','pswpin','Pages this container read back from swap, per second (pages × 4 KB). A steady swap in means it is touching memory that was pushed out: thrashing'],
+  ['swap out','memory.stat','pswpout','Pages this container wrote out to swap, per second']],
+ 'CPU usage (cores)':[['cores used','cpu.stat','usage_usec','Cumulative CPU time used (µs). Its per-second increase is the number of cores used']],
+ 'Stalled by CPU limit (ms/s)':[['throttled','cpu.stat','throttled_usec','Cumulative time (µs) forcibly paused by the CPU limit (--cpus)']],
+ 'CPU stall (PSI, ms/s)':PSI('cpu.pressure','CPU'),
+ 'Disk (MB/s)':[
+  ['read','io.stat','rbytes','Cumulative bytes read: rbytes summed over all device lines'],
+  ['write','io.stat','wbytes','Cumulative bytes written: wbytes summed over all device lines']],
+ 'I/O stall (PSI, ms/s)':PSI('io.pressure','disk I/O'),
+ // ---- VM
+ 'VM memory (MB)':[
+  ['free','/proc/meminfo','MemFree','Unused memory. vmstat: free'],
+  ['buff','/proc/meminfo','Buffers','Block-device buffers. vmstat: buff'],
+  ['cache','/proc/meminfo','Cached','Page cache of the whole VM, including every container. vmstat: cache'],
+  ['anon','/proc/meminfo','AnonPages','Heap and stack memory of all processes. Not printed by vmstat'],
+  ['total (dashed)','/proc/meminfo','MemTotal','The memory Docker Desktop gave the VM']],
+ 'VM dirty & writeback (MB)':[
+  ['Dirty','/proc/meminfo','Dirty','Cache waiting to be written to disk. Not printed by vmstat: grep -E "Dirty|Writeback" /proc/meminfo'],
+  ['Writeback','/proc/meminfo','Writeback','Cache being written to disk right now']],
+ 'VM page reclaim (MB/s)':[
+  ['pgscan (scanned)','/proc/vmstat','pgscan_direct + pgscan_kswapd','Pages scanned for reclaim, VM-wide. Not printed by vmstat: grep pgscan /proc/vmstat. Reclaim caused by a container hitting its own limit is not counted here'],
+  ['pgsteal (reclaimed)','/proc/vmstat','pgsteal_direct + pgsteal_kswapd','Pages actually reclaimed, VM-wide']],
+ 'VM pgscan by source (MB/s)':[
+  ['direct','/proc/vmstat','pgscan_direct','Scanned by a process that could not get memory (VM-wide shortage)'],
+  ['kswapd (background)','/proc/vmstat','pgscan_kswapd','Scanned by the background kswapd']],
+ 'VM swap used (MB)':[['swpd','/proc/meminfo','SwapTotal − SwapFree','Swap in use. vmstat: swpd']],
+ 'VM page faults (/s)':[
+  ['minor','/proc/vmstat','pgfault − pgmajfault','Minor faults of the whole VM per second. vmstat does not print it: grep pgfault /proc/vmstat'],
+  ['major','/proc/vmstat','pgmajfault','Major faults of the whole VM per second (disk or swap had to be read)']],
+ 'VM swap I/O (MB/s)':[
+  ['si (swap in)','/proc/vmstat','pswpin','Pages read back from swap. vmstat: si (vmstat prints KB/s)'],
+  ['so (swap out)','/proc/vmstat','pswpout','Pages written out to swap. vmstat: so']],
+ 'VM memory stall (PSI, ms/s)':PSI('/proc/pressure/memory','memory'),
+ 'VM CPU (%)':[
+  ['us','/proc/stat','cpu: user + nice','Time in user code. vmstat: us'],
+  ['sy','/proc/stat','cpu: system + irq + softirq','Time in the kernel. vmstat: sy'],
+  ['wa','/proc/stat','cpu: iowait','Idle while waiting for disk I/O. vmstat: wa'],
+  ['st','/proc/stat','cpu: steal','Time the hypervisor gave to something else. vmstat: st'],
+  ['id (not drawn)','/proc/stat','cpu: idle','100 − (us + sy + wa + st). vmstat: id']],
+ 'VM run queue (processes)':[
+  ['r (running)','/proc/stat','procs_running','Runnable processes right now. At least 1, because the reader itself is running. vmstat: r'],
+  ['b (blocked)','/proc/stat','procs_blocked','Processes blocked in uninterruptible sleep, usually waiting for I/O. vmstat: b']],
+ 'VM interrupts & context switches (/s)':[
+  ['in (interrupts)','/proc/stat','intr (first number)','Interrupts per second. vmstat: in'],
+  ['cs (context switches)','/proc/stat','ctxt','Context switches per second. vmstat: cs']],
+ 'VM CPU stall (PSI, ms/s)':PSI('/proc/pressure/cpu','CPU'),
+ 'VM disk throughput (MB/s)':[
+  ['read (rkB/s)','/proc/diskstats','sectors read × 512','Summed over whole disks (vda, vdb…); partitions are skipped so nothing is counted twice. iostat -x: rkB/s (vmstat bi is similar, in blocks)'],
+  ['write (wkB/s)','/proc/diskstats','sectors written × 512','iostat -x: wkB/s (vmstat bo is similar)']],
+ 'VM disk IOPS (/s)':[
+  ['r/s','/proc/diskstats','reads completed','iostat -x: r/s'],
+  ['w/s','/proc/diskstats','writes completed','iostat -x: w/s']],
+ 'VM disk latency (ms)':[
+  ['r_await','/proc/diskstats','ms spent reading ÷ reads completed','Average time per read request, including queueing. iostat -x: r_await'],
+  ['w_await','/proc/diskstats','ms spent writing ÷ writes completed','iostat -x: w_await']],
+ 'VM disk utilization (%)':[['%util','/proc/diskstats','ms doing I/O','Share of the time the disk had requests in flight. Summed over whole disks, so it can pass 100 with several busy disks. iostat -x: %util']],
+ 'VM disk queue size (aqu-sz)':[['aqu-sz','/proc/diskstats','weighted ms doing I/O','Average number of requests waiting or in flight. iostat -x: aqu-sz (older versions: avgqu-sz)']],
+ 'VM I/O stall (PSI, ms/s)':PSI('/proc/pressure/io','disk I/O'),
+};
+const VMHELP=[
+  ['What this is','/proc/meminfo, /proc/stat, /proc/vmstat, /proc/diskstats','','Inside a container these files describe the whole Linux VM that Docker Desktop runs, not just this container and not your Mac. So a container hitting its own memory limit moves the container charts but barely moves these.'],
+  ['vmstat 1','/proc/meminfo, /proc/stat, /proc/vmstat','','Columns r b swpd free buff cache si so bi bo in cs us sy id wa st. Charts: VM memory, VM swap, VM CPU, VM run queue, VM interrupts & context switches.'],
+  ['iostat -x 1','/proc/diskstats','','Columns r/s w/s rkB/s wkB/s r_await w_await aqu-sz %util. Charts: the VM disk charts.'],
+  ['Try it yourself','','',"docker run --rm -it ubuntu:24.04 sh -c 'apt-get update -qq && apt-get install -y -qq procps sysstat && vmstat 1'   (use iostat -x 1 instead of vmstat 1 for the disk view). Slim images such as python:3.12-slim do not include vmstat or iostat; this page reads the same /proc files directly."],
+];
+const infoHTML=(rows,nColor,foot)=>rows.map(([n,f,k,d],i)=>
+  `<div class="ir"><span class="sw" style="background:${i<nColor?`var(--s${i+1})`:'var(--sub)'}"></span><div><b>${esc(n)}</b> <code>${esc(f)}</code>${k?` → <code>${esc(k)}</code>`:''}<div class="d">${esc(d)}</div></div></div>`).join('')+`<div class="foot">${esc(foot)}</div>`;
+$('tinfo').innerHTML=infoHTML([
+  ['Peak current','memory.current','','Largest sample while the command ran'],
+  ['Scanned (pgscan) / Reclaimed (pgsteal)','memory.stat','pgscan, pgsteal','Difference between just before and just after the command (MB)'],
+  ['direct / kswapd','memory.stat','pgscan_direct, pgscan_kswapd','Difference between just before and just after the command (MB)'],
+  ['Memory stall','memory.pressure','some → total','Difference between just before and just after the command (ms)'],
+  ['CPU throttle','cpu.stat','throttled_usec','Difference between just before and just after the command (ms)'],
+  ['OOM next to Exit','memory.events','oom_kill','Shown when oom_kill increased during the command'],
+  ['Command · duration · exit code','/tmp/marks.tsv','','One line the run tool writes at start and at end (/tmp inside the container)']],0,
+  'Other values are read from /sys/fs/cgroup/ (cgroup v2) inside the container.');
+const hintHTML=t=>t?` <span class="hint">${esc(t)}</span>`:'';
+const IBTN=' <button type="button" class="i" aria-expanded="false" aria-label="Where this value comes from">i</button>';
+for(const sec of SECS){
+  const box=document.createElement('section'); box.className='sec'; box.id='sec-'+sec.id;
+  box.innerHTML=`<div class="sechead"><h2 class="sech">${sec.name}${sec.info?IBTN:''}</h2><p class="secsub">${esc(sec.sub)}</p></div>`+(sec.info?`<div class="info" hidden>${infoHTML(VMHELP,0,CGV)}</div>`:'');
+  $('charts').appendChild(box);
+  for(const [g,gname] of GRPS){
+    const list=CHARTS.filter(c=>c.sec===sec.id&&c.grp===g); if(!list.length)continue;
+    const gh=document.createElement('h3'); gh.className='grp'; gh.innerHTML=gname+hintHTML(sec.hints[g]); box.appendChild(gh);
+    const grid=document.createElement('div'); grid.className='grid'; box.appendChild(grid);
+    if(sec.id==='c'&&g==='mem'){
+      const pc=document.createElement('section'); pc.className='card wide focus'; pc.id='proccard'; pc.style.display='none';
+      pc.innerHTML=`<h2>Processes (OOM score)${IBTN}</h2><div class="info" hidden>${infoHTML(INFO['Processes (OOM score)'],0,CG)}</div><p class="pnote" id="procnote"></p><div id="proctbl"></div>`;
+      grid.appendChild(pc);
+    }
+    for(const c of list){
+      const d=document.createElement('section'); d.className='card'+(c.wide?' wide':'');
+      let inf=INFO[c.title];
+      if(inf&&c.ovl) inf=[...inf,['VM overlay (dashed)',c.ovfile,'','The same quantity for the whole VM, i.e. what vmstat / iostat show. Compare it with the container line; switch it off with the “VM overlay” button.']];
+      d.innerHTML=`<h2>${c.title}${inf?IBTN:''}</h2>${inf?`<div class="info" hidden>${infoHTML(inf,c.series.length,sec.id==='v'?CGV:CG)}</div>`:''}<div class="legend"></div><svg height="${c.h||150}" role="img" aria-label="${c.title}"></svg>`;
+      grid.appendChild(d); c.card=d; c.svg=d.querySelector('svg'); c.leg=d.querySelector('.legend');
+      c.svg.addEventListener('pointermove',e=>{c.svg.style.cursor=(inScen()&&markAt(c,e))?'pointer':''; const r=c.svg.getBoundingClientRect(); if(c.x){hover=c.x.t0+(e.clientX-r.left-c.x.l)/c.x.w*(c.x.t1-c.x.t0); draw();}});
+      c.svg.addEventListener('pointerleave',()=>{hover=null; c.svg.style.cursor=''; draw();});
+      c.svg.addEventListener('click',e=>{ const m=markAt(c,e); if(m) focusMark(m); });
+    }
+  }
+}
+$('ovl').onclick=()=>{ovl=!ovl; $('ovl').className=ovl?'on':''; draw();};
+// A small dropdown that matches the UI (the native <select> menu cannot be styled).
+function makeDD(root,{label,items,value,onPick,text}){
+  const uid='dd'+(makeDD.n=(makeDD.n||0)+1);
+  root.classList.add('dd');
+  root.innerHTML=`<button type="button" class="ddbtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="${uid}m"><span class="ddk">${esc(label)}</span><b></b>`+
+    `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`+
+    `<ul class="ddmenu" id="${uid}m" role="listbox" aria-label="${esc(label)}" tabindex="-1" hidden></ul>`;
+  const btn=root.querySelector('button'), menu=root.querySelector('ul'), txt=root.querySelector('b');
+  let act=-1;
+  const isOpen=()=>!menu.hidden, idx=()=>Math.max(0,items().findIndex(x=>x.v===value()));
+  const paint=()=>{ menu.innerHTML=items().map((x,i)=>`<li role="option" data-i="${i}" id="${uid}o${i}" aria-selected="${x.v===value()}"${i===act?' class="act"':''}>${esc(x.l)}</li>`).join(''); btn.setAttribute('aria-activedescendant',uid+'o'+act); };
+  const refresh=()=>{ const it=items().find(x=>x.v===value()); txt.textContent=text?text(it):(it?it.l:''); if(isOpen()){ act=Math.min(act,items().length-1); paint(); } };
+  const close=focus=>{ menu.hidden=true; btn.setAttribute('aria-expanded','false'); btn.removeAttribute('aria-activedescendant'); if(focus)btn.focus(); };
+  const open_=()=>{ act=idx(); paint(); menu.hidden=false; btn.setAttribute('aria-expanded','true'); const a=menu.querySelector&&menu.querySelector('.act'); if(a&&a.scrollIntoView)a.scrollIntoView({block:'nearest'}); };
+  const pick=i=>{ const it=items()[i]; close(true); if(it)onPick(it.v); refresh(); };
+  btn.addEventListener('click',()=>isOpen()?close(false):open_());
+  menu.addEventListener('click',e=>{ const li=e.target.closest('li[data-i]'); if(li)pick(+li.dataset.i); });
+  menu.addEventListener('pointermove',e=>{ const li=e.target.closest('li[data-i]'); if(li&&+li.dataset.i!==act){ act=+li.dataset.i; paint(); } });
+  btn.addEventListener('keydown',e=>{
+    const k=e.key, n=items().length;
+    if(!isOpen()){ if(k==='ArrowDown'||k==='ArrowUp'){ e.preventDefault(); open_(); } return; }
+    if(k==='Escape'){ e.preventDefault(); close(true); }
+    else if(k==='ArrowDown'){ e.preventDefault(); act=(act+1)%n; paint(); }
+    else if(k==='ArrowUp'){ e.preventDefault(); act=(act+n-1)%n; paint(); }
+    else if(k==='Home'){ e.preventDefault(); act=0; paint(); }
+    else if(k==='End'){ e.preventDefault(); act=n-1; paint(); }
+    else if(k==='Enter'||k===' '){ e.preventDefault(); pick(act); }
+    else if(k==='Tab'){ close(false); }
+  });
+  document.addEventListener('pointerdown',e=>{ if(isOpen()&&!root.contains(e.target)) close(false); });
+  refresh();
+  return {refresh,close};
+}
+const WINS=[['10 s',10],['20 s',20],['30 s',30],['1 min',60],['5 min',300],['30 min',1800],['All',0]];
+makeDD($('win'),{label:'Window',items:()=>WINS.map(([l,v])=>({v,l})),value:()=>windowSec,onPick:v=>{windowSec=v; draw();}});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button.i'); if(!b)return;
+  const host=b.closest('.card')||b.closest('.sec'), box=host.querySelector('.info'); box.hidden=!box.hidden; b.setAttribute('aria-expanded',String(!box.hidden));
+});
+const clock=t=>new Date(t*1000).toTimeString().slice(0,8);
+const fmt=v=>v==null?'-':v>=100?Math.round(v).toLocaleString():v>=10?v.toFixed(1):v.toFixed(2);
+function nice(m){ if(!(m>0))return 1; const p=10**Math.floor(Math.log10(m)); for(const k of [1,2,2.5,5,10]) if(m<=k*p) return k*p; return 10*p; }
+const clockD=t=>new Date(t*1000).toLocaleString('en-US',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+function sliceView(){
+  if(!samples.length||scenHide()){view=[]; vmarks=[]; tMin=tMax=0; return;}
+  tMin=samples[0].t; tMax=samples[samples.length-1].t;
+  const end=viewEnd==null?tMax:Math.min(Math.max(viewEnd,tMin),tMax);
+  let lo=0, hi=samples.length-1;
+  while(lo<hi){const m=(lo+hi+1)>>1; if(samples[m].t<=end)lo=m; else hi=m-1;}
+  view=lo===samples.length-1?samples:samples.slice(0,lo+1);
+  // commands that had not finished at that point are shown as "running"
+  vmarks=marks.filter(m=>m.start<=end).map(m=>{
+    const run=bgRunFor(m); if(run) m={...m,end:Math.max(m.end??0,m.start+run)};   // a step that starts a background load: the band lasts as long as the load
+    return m.end!=null&&m.end>end?{...m,end:null,rc:null}:m;
+  });
+}
+const normCmd=x=>String(x).replace(/[\n\t]/g,' ').trim();   // the run tool turns newlines and tabs into spaces
+function bgRunFor(m){
+  if(typeof inScen!=='function'||!inScen())return 0;
+  const sc=scOf(SCN.sel); if(!sc)return 0;
+  const x=sc.steps.find(x=>x.background&&x.runs_for&&x.where!=='host'&&normCmd(subst(x.cmd,SCN.sel))===normCmd(m.cmd));
+  return x?x.runs_for:0;
+}
+function updateTM(){
+  const span=Math.max(0,Math.floor(tMax-tMin)), end=viewEnd==null?tMax:Math.min(Math.max(viewEnd,tMin),tMax);
+  if(!dragging){ $('tm').max=span; $('tm').value=Math.round(end-tMin); }
+  $('tm').disabled=span<1; $('play').disabled=span<1;
+  $('play').textContent=playing?'⏸':'▶';
+  $('when').textContent=samples.length&&tMax?clockD(end):'-';
+  const live=!arch&&viewEnd==null;
+  $('mode').innerHTML=arch?`Past recording <b>${esc(arch)}</b>`:live?(rec?'<b>Live</b> · recording':'<b>Live</b> · recording stopped'):'<b>Past point</b> · recording continues in the background';
+  $('golive').hidden=live; $('golive').textContent=arch?'Back to live':'Jump to now';
+  $('rec').hidden=!!arch; $('rec').textContent=rec?'● Stop recording':'○ Start recording'; $('rec').className=rec?'on':'';
+}
+let procKey='';
+// Table of processes at the time shown (follows the time machine). The newest sample that has a process list.
+function drawProcs(){
+  if(!$('proctbl'))return;
+  let smp=null;
+  if(!scenHide()) for(let i=view.length-1;i>=Math.max(0,view.length-12);i--) if(view[i].procs){ smp=view[i]; break; }
+  const key=smp?smp.t:'none'+(scenHide()?'s':!view.length?(!arch&&!rec?'r':'w'):'x');
+  if(key===procKey)return; procKey=key;
+  if(!smp){ $('procnote').textContent=scenHide()?'Start this scenario\'s environment to see its processes here.':(!arch&&!rec&&!view.length)?'Recording is stopped. Press "Start recording" to see values.':'Waiting for data. (Recordings made before this table existed have no process list.)'; $('proctbl').innerHTML=''; return; }
+  $('procnote').textContent='At '+clockD(smp.t)+'. Highest oom_score is killed first when the container runs out of memory.';
+  $('proctbl').innerHTML=`<table class="ptbl"><thead><tr><th class="n">PID</th><th>Process</th><th class="n">Memory (MB)</th><th class="n">oom_score</th><th class="n">oom_score_adj</th></tr></thead><tbody>`+
+    smp.procs.map((p,i)=>`<tr${i===0&&p[3]>0?' class="victim"':''}><td class="n">${p[0]}</td><td><code>${esc(p[1])}</code>${i===0&&p[3]>0?'<span class="badge tag">killed first</span>':''}</td>`+
+      `<td class="n">${fmt(p[2]*PAGE/MB)}</td><td class="n">${p[3]}</td><td class="n">${p[4]}</td></tr>`).join('')+`</tbody></table>`;
+}
+const PROCS='Processes (OOM score)';
+// In a scenario: highlight the graphs it asks you to watch; show the process table only if it asks for it.
+let onlyFocus=false;
+function applyFocus(){
+  const f=new Set(inScen()?(scOf(SCN.sel)||{}).focus||[]:[]);
+  const only=onlyFocus&&f.size>0;
+  $('focusonly').hidden=!f.size; $('focusonly').className=only?'on':'';
+  for(const c of CHARTS) if(c.card){ c.card.classList.toggle('focus',f.has(c.title)); c.card.style.display=only&&!f.has(c.title)?'none':''; }
+  if($('proccard')) $('proccard').style.display=f.has(PROCS)?'':'none';
+  // hide group titles and section headings that have nothing left under them
+  for(const sec of document.querySelectorAll('#charts section.sec')){
+    let any=false;
+    for(const g of sec.querySelectorAll('h3.grp')){
+      const grid=g.nextElementSibling, vis=[...grid.children].some(x=>x.style.display!=='none');
+      g.style.display=grid.style.display=vis?'':'none'; any=any||vis;
+    }
+    const hd=sec.querySelector('.sechead'); if(hd) hd.style.display=any?'':'none';
+  }
+}
+$('focusonly').onclick=()=>{ onlyFocus=!onlyFocus; draw(); };
+function draw(){
+  sliceView(); updateTM(); applyFocus();
+  if($('pg-monitor').hidden)return;
+  drawProcs();
+  if(!view.length){ for(const c of CHARTS){c.svg.innerHTML=''; c.leg.textContent=scenHide()?'Start this scenario\'s environment to see its graphs here.':(!arch&&!rec)?'Recording is stopped. Press "Start recording" to see values.':'Waiting for data';} table(); return; }
+  const t1=view[view.length-1].t, t0=windowSec?t1-windowSec:view[0].t;
+  let a=view.findIndex(s=>s.t>=t0); if(a<0)a=0;
+  const idx=[]; const step=Math.max(1,Math.ceil((view.length-a)/900));
+  for(let i=a;i<view.length;i+=step) idx.push(i);
+  if(idx[idx.length-1]!==view.length-1) idx.push(view.length-1);
+  // do not connect the line across a stop/resume gap
+  const gp=[0]; for(let i=1;i<view.length;i++) gp[i]=gp[i-1]+(view[i].gap?1:0);
+  let hi=idx[idx.length-1];
+  if(hover!=null) hi=idx.reduce((m,i)=>Math.abs(view[i].t-hover)<Math.abs(view[m].t-hover)?i:m,idx[0]);
+  for(const c of CHARTS){
+    const W=c.svg.clientWidth, H=+c.svg.getAttribute('height'), l=40, r=8, top=16, b=18, w=W-l-r, h=H-top-b;
+    const span=Math.max(t1-t0,10), X=t=>l+(t-t0)/span*w;
+    c.x={t0,t1:t0+span,l,w};
+    // use the average rate between visible points so short spikes survive thinning
+    const mk=fs=>fs.map(([,f])=>idx.map((i,n)=>{const pi=n?idx[n-1]:Math.max(0,i-1); return gp[i]-gp[pi]>0?null:f(view[i],view[pi]);}));
+    const pts=mk(c.series), ovp=(ovl&&c.ovl)?mk(c.ovl):[];
+    let max=Math.max(0,...pts.concat(ovp).flat().filter(v=>v!=null));
+    const lk=c.limit===true?'max':c.limit, lim=lk&&view[hi][lk]?view[hi][lk]/MB:null; if(lim)max=Math.max(max,lim);
+    max=nice(max);
+    const Y=v=>top+h-v/max*h;
+    let s='';
+    for(const f of [0,.5,1]) s+=`<line x1="${l}" x2="${l+w}" y1="${Y(max*f)}" y2="${Y(max*f)}" stroke="var(--grid)"/><text x="${l-6}" y="${Y(max*f)+4}" text-anchor="end">${+(max*f).toFixed(2)}</text>`;
+    vmarks.forEach((m,n)=>{
+      const e=m.end??t1; if(e<t0||m.start>t0+span)return;
+      const x=X(Math.max(m.start,t0)), x2=Math.min(X(e),l+w);
+      const on=typeof SCN!=='undefined'&&SCN.hlMark===m.id;
+      s+=`<rect x="${x}" y="${top}" width="${Math.max(2,x2-x)}" height="${h}" fill="${on?'var(--s1)':'var(--band)'}"${on?' fill-opacity=".22"':''}/><text x="${x+2}" y="${top-4}"${on?' fill="var(--s1)"':''}>${n+1}</text>`;
+    });
+    if(lim) s+=`<line x1="${l}" x2="${l+w}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="var(--sub)" stroke-dasharray="4 4"/><text x="${l+w}" y="${Y(lim)-4}" text-anchor="end">${c.limitLabel||'limit'} ${fmt(lim)}</text>`;
+    pts.forEach((p,k)=>{
+      let d='', pen=false;
+      p.forEach((v,n)=>{ if(v==null){pen=false;return;} d+=(pen?'L':'M')+X(view[idx[n]].t).toFixed(1)+' '+Y(v).toFixed(1); pen=true; });
+      s+=`<path d="${d}" fill="none" stroke="var(--s${k+1})" stroke-width="2" stroke-linejoin="round"/>`;
+    });
+    ovp.forEach((p,k)=>{   // whole-VM value of the same thing, dashed
+      let d='', pen=false;
+      p.forEach((v,n)=>{ if(v==null){pen=false;return;} d+=(pen?'L':'M')+X(view[idx[n]].t).toFixed(1)+' '+Y(v).toFixed(1); pen=true; });
+      s+=`<path d="${d}" fill="none" stroke="var(--s${c.ovl[k][2]+1})" stroke-width="1.6" stroke-dasharray="5 4" stroke-linejoin="round" opacity=".9"/>`;
+    });
+    s+=`<text x="${l}" y="${H-3}">${clock(t0)}</text><text x="${l+w}" y="${H-3}" text-anchor="end">${clock(t0+span)}</text>`;
+    if(hover!=null) s+=`<line x1="${X(view[hi].t)}" x2="${X(view[hi].t)}" y1="${top}" y2="${top+h}" stroke="var(--sub)"/><text x="${l+w/2}" y="${H-3}" text-anchor="middle">${clock(view[hi].t)}</text>`;
+    s+=`<rect x="${l}" y="${top}" width="${w}" height="${h}" fill="transparent"/>`;
+    c.svg.innerHTML=s;
+    const at=idx.indexOf(hi);
+    c.leg.innerHTML=c.series.map(([name],k)=>`<span><i style="background:var(--s${k+1})"></i>${name} <b>${fmt(pts[k][at])}</b></span>`).join('')+
+      ovp.map((p,k)=>`<span><i class="dash" style="--c:var(--s${c.ovl[k][2]+1})"></i>VM ${c.ovl[k][0]} <b>${fmt(p[at])}</b></span>`).join('');
+  }
+  table();
+}
+let lastTable='';
+const stopSent={};   // ids we already sent TERM to: the button becomes Kill
+const stopBtn=m=>{
+  const real=marks.find(x=>x.id===m.id);
+  if(arch||viewEnd!=null||!real||real.end!=null)return '';
+  return `<button type="button" class="stop" data-stop="${esc(m.id)}">${stopSent[m.id]?'Kill':'Stop'}</button>`;
+};
+function table(){
+  const before=t=>{let r=view[0]; for(const s of view){if(s.t>t)break; r=s;} return r;};
+  const after=t=>view.find(s=>s.t>=t+0.05)||view[view.length-1];
+  const html=vmarks.map((m,n)=>{
+    let cells='<td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td>';
+    if(view.length){
+      const a=before(m.start), z=m.end!=null?after(m.end):view[view.length-1];
+      const d=(k,f)=>a[k]==null||z[k]==null?null:(z[k]-a[k])*f, u=(v,unit)=>v==null?'-':fmt(v)+' '+unit;
+      const peak=Math.max(0,...view.filter(s=>s.t>=a.t&&s.t<=z.t).map(s=>s.cur||0))/MB;
+      cells=`<td>${u(peak,'MB')}</td><td>${u(d('pgscan',PAGE/MB),'MB')}</td><td>${u(d('pgsteal',PAGE/MB),'MB')}</td>`+
+            `<td>${fmt(d('scan_direct',PAGE/MB))} / ${fmt(d('scan_kswapd',PAGE/MB))}</td><td>${u(d('mem_some',1e-3),'ms')}</td><td>${u(d('throttled_usec',1e-3),'ms')}</td>`;
+    }
+    const oom=view.length&&m.end!=null&&(after(m.end).oom_kill||0)>(before(m.start).oom_kill||0);
+    return `<tr data-id="${esc(m.id)}"><td>${n+1}</td><td class="c">${esc(m.cmd)}</td><td>${m.end!=null?(m.end-m.start).toFixed(1)+' s':'running'}</td><td>${m.rc??'-'}${oom?' OOM':''}</td>${cells}<td>${stopBtn(m)}</td></tr>`;
+  }).reverse().join('');
+  if(html!==lastTable){ $('rows').innerHTML=html; lastTable=html; }
+  if(open){ $('out').hidden=false; $('out').textContent=outputs[open]??'Output is kept only for commands run from this page. It may still be running.'; }
+}
+$('rows').onclick=async e=>{
+  const sb=e.target.closest('button[data-stop]');
+  if(sb){ const id=sb.dataset.stop, force=!!stopSent[id]; sb.disabled=true; stopSent[id]=true;
+    if(force&&!confirm('Force-kill this command with SIGKILL?'))return table();
+    await post('/api/stop',{id,force}); lastTable=''; table(); return; }
+  const tr=e.target.closest('tr'); if(tr){open=open===tr.dataset.id?null:tr.dataset.id; if(!open)$('out').hidden=true; table();}};
+const post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Memlab':'1'},body:JSON.stringify(body)}).then(async r=>{if(!r.ok)alert((await r.json()).error||'Request failed');});
+$('form').onsubmit=e=>{e.preventDefault(); const cmd=$('cmd').value.trim(); if(cmd){post('/api/run',{cmd}); $('cmd').select();}};
+$('newbtn2').onclick=()=>$('newbtn').onclick();
+$('newbtn').onclick=()=>{$('cerr').textContent=''; $('dlg').showModal(); $('c_name').focus();};
+$('ccancel').onclick=()=>$('dlg').close();
+$('cform').onsubmit=async e=>{
+  e.preventDefault(); const ok=$('cok'); ok.disabled=true; ok.textContent='Creating…'; $('cerr').textContent='';
+  try{
+    const r=await fetch('/api/create',{method:'POST',headers:{'Content-Type':'application/json','X-Memlab':'1'},body:JSON.stringify(
+      {name:$('c_name').value.trim(),image:$('c_image').value.trim(),memory_mb:$('c_mem').value,swap_mb:$('c_swap').value,cpus:$('c_cpu').value})});
+    const d=await r.json();
+    if(!r.ok){$('cerr').textContent=d.error||'Request failed'; return;}
+    $('dlg').close(); $('c_name').value=''; list(); clist();
+  }catch(err){$('cerr').textContent='Cannot reach the server';}
+  finally{ok.disabled=false; ok.textContent='Create';}
+};
+let CONTS=[];
+async function list(){
+  try{ CONTS=await (await fetch('/api/containers')).json(); }catch(e){ return; }
+  tDD.refresh();
+}
+async function poll(){
+  if(arch){ setTimeout(poll,500); return; }
+  try{
+    const d=await (await fetch(`/api/data?session=${session}&since=${samples.length}`)).json();
+    if(d.session!==session){session=d.session; samples=[]; open=null; viewEnd=null; playing=false; $('out').hidden=true; $('target').dataset.cur=d.target; list();}
+    samples.push(...d.samples); marks=d.marks.sort((a,b)=>a.start-b.start); outputs=d.outputs; rec=d.rec!==false;
+    $('status').textContent=d.status; draw();
+  }catch(e){ $('status').textContent='Cannot reach the server'; }
+  setTimeout(poll,500);
+}
+// ---- start/stop recording
+$('rec').onclick=async()=>{await post('/api/rec',{on:!rec}); rec=!rec; updateTM();};
+// ---- time machine: slider / playback
+$('tm').addEventListener('pointerdown',()=>{dragging=true; playing=false;});
+addEventListener('pointerup',()=>{dragging=false;});
+$('tm').oninput=()=>{
+  playing=false; const v=+$('tm').value, max=+$('tm').max;
+  viewEnd=(!arch&&v>=max)?null:tMin+v; draw();
+};
+$('play').onclick=()=>{
+  if(playing){playing=false; updateTM(); return;}
+  if(viewEnd==null||viewEnd>=tMax-1) viewEnd=tMin+Math.min(windowSec||10,Math.max(tMax-tMin-1,0));
+  playing=true; updateTM();
+};
+setInterval(()=>{
+  if(!playing)return;
+  const cur=viewEnd==null?tMax:viewEnd, nxt=cur+0.1*speed;
+  if(nxt>=tMax){playing=false; viewEnd=null;} else viewEnd=nxt;
+  draw();
+},100);
+// ---- load past recordings
+function goLive(){
+  arch=null; viewEnd=null; playing=false; session=-1; samples=[]; marks=[]; outputs={}; open=null; $('out').hidden=true; archDD.refresh(); draw();
+}
+async function loadArch(f){
+  if(!f){goLive(); return;}
+  $('status').textContent='Loading…';
+  const r=await fetch('/api/log?file='+encodeURIComponent(f)); const d=await r.json();
+  if(!r.ok){$('status').textContent=d.error||'Could not load'; return;}
+  arch=f; playing=false; viewEnd=null; open=null; $('out').hidden=true;
+  samples=d.samples; marks=d.marks.sort((a,b)=>a.start-b.start); outputs=d.outputs;
+  $('status').textContent=`Past recording · ${d.target} · ${d.samples.length} samples`; archDD.refresh(); draw();
+}
+$('golive').onclick=()=>{ if(arch)goLive(); else {viewEnd=null; playing=false; draw();} };
+let lastC='', target='';
+const mbs=b=>b>0?fmt(b/MB)+' MB':'unlimited';
+async function clist(){
+  try{
+    const all=await (await fetch('/api/all')).json(); target=$('target').dataset.cur||'';
+    const html=all.map(c=>{
+      const run=c.state==='running', sw=c.mem>0&&c.swap>0?(c.swap>c.mem?fmt((c.swap-c.mem)/MB)+' MB':'none'):'-';
+      return `<tr data-name="${esc(c.name)}"><td class="n">${esc(c.name)}${c.name===target?'<span class="mdot" title="Measuring" aria-label="Measuring"></span>':''}</td><td>${esc(c.image)}</td>`+
+        `<td><span class="dot ${esc(c.state)}"></span>${esc(c.state)}</td><td>${mbs(c.mem)}</td><td>${sw}</td><td>${c.cpus?fmt(c.cpus)+' cores':'unlimited'}</td>`+
+        `<td class="act">${run&&c.name!==target?'<button data-a="pick">Measure</button>':''}`+
+        `<button data-a="${run?'stop':'start'}">${run?'Stop':'Start'}</button><button class="del" data-a="delete">Delete</button></td></tr>`;
+    }).join('');
+    if(html!==lastC){ $('cbody').innerHTML=html; lastC=html; }
+    $('cempty').hidden=all.length>0;
+  }catch(e){}
+}
+$('cbody').onclick=async e=>{
+  const b=e.target.closest('button'); if(!b)return; const name=b.closest('tr').dataset.name, a=b.dataset.a;
+  if(a==='delete'&&!confirm(`Delete container "${name}"?\nIf it is running it will be force-stopped, and its data is lost too.`))return;
+  b.disabled=true;
+  if(a==='pick') await post('/api/target',{name}); else await post('/api/container',{name,action:a});
+  lastC=''; await clist(); list();
+};
+// =====================================================================================================
+// Scenarios tab. The page only sends a scenario id and a step number; the server runs what scenarios.json says.
+// =====================================================================================================
+const SCN={data:null,states:{},sel:null,cat:'All',q:'',cache:{},sig:'',leaving:new Set(),edit:false,rep:{},loop:{},all:{},allcfg:{},lastOut:{}};
+const STATUS={'verified':['Verified','Run in Viz Lab and the result matched what is written here.'],
+  'from-docs':['From docs','Commands taken from the study doc. Not re-run in Viz Lab yet.'],
+  'draft':['Draft','Newly written and not verified yet. A command may need a fix.']};
+const subst=(s,id)=>String(s).replace(/\{name\}/g,'memlab-'+id);
+const badge=s=>(s==='verified'||s==='from-docs')?'':`<span class="badge ${esc(s)}" title="${esc((STATUS[s]||['',''])[1])}">${esc((STATUS[s]||[s])[0])}</span>`;
+const scOf=id=>(SCN.data?.scenarios||[]).find(x=>x.id===id);
+const stOf=id=>SCN.states[id]||{state:'idle',steps:{},log:'',error:''};
+const BUSY=['creating','preparing','cleaning'];
+
+let TAB='mon';
+const inScen=()=>TAB==='scen'&&!!SCN.sel;
+// In a scenario, show only that scenario's own container. Otherwise the graphs would still show the container looked at before.
+function scenHide(){
+  if(!inScen())return false;
+  const shown=arch?((ARCH.find(l=>l.file===arch)||{}).target||''):($('target').dataset.cur||'');
+  return shown!=='memlab-'+SCN.sel;
+}
+function markAt(c,e){   // which command band is under the pointer (the latest started if several overlap)
+  if(!c.x||!vmarks.length)return null;
+  const r=c.svg.getBoundingClientRect(), t=c.x.t0+(e.clientX-r.left-c.x.l)/c.x.w*(c.x.t1-c.x.t0);
+  if(t<c.x.t0||t>c.x.t1)return null;
+  const now=view.length?view[view.length-1].t:Infinity; let hit=null;
+  for(const m of vmarks) if(m.start<=t&&t<=(m.end??now)) hit=m;
+  return hit;
+}
+function stepForMark(m){
+  const sc=scOf(SCN.sel); if(!sc)return -1;
+  const st=stOf(SCN.sel).steps||{};
+  for(const k in st) if(st[k].mid&&st[k].mid===m.id) return +k;
+  return sc.steps.findIndex(x=>x.where!=='host'&&normCmd(subst(x.cmd,SCN.sel))===normCmd(m.cmd));
+}
+let toastT=0;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>{t.hidden=true;},4500); }
+function focusMark(m){
+  if(!inScen())return;
+  const i=stepForMark(m);
+  if(i<0){ SCN.hl=-1; SCN.hlMark=null; SCN.cache['sc-steps']=''; scUpdate(); draw(); toast('Not a step of this scenario: '+String(m.cmd).slice(0,120)); return; }
+  SCN.hl=i; SCN.hlMark=m.id; SCN.cache['sc-steps']=''; scUpdate(); draw();
+  const li=$('sc-steps').querySelectorAll('li')[i]; if(li&&li.scrollIntoView) li.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function setLeftW(px){ const max=Math.max(340,innerWidth-420); px=Math.min(max,Math.max(320,Math.round(px))); $('layout').style.setProperty('--leftW',px+'px'); return px; }
+(function(){
+  const rz=$('resizer'), saved=+localStorage.getItem('vl-leftW'); if(saved) setLeftW(saved);
+  let raf=0; const redraw=()=>{ if(!raf) raf=requestAnimationFrame(()=>{raf=0; draw();}); };
+  const cur=()=>$('pg-scen').getBoundingClientRect().width;
+  rz.addEventListener('pointerdown',e=>{ rz.setPointerCapture(e.pointerId); rz.classList.add('drag'); document.body.style.userSelect='none'; });
+  rz.addEventListener('pointermove',e=>{ if(!rz.classList.contains('drag'))return; setLeftW(e.clientX-$('layout').getBoundingClientRect().left); redraw(); });
+  const end=()=>{ if(!rz.classList.contains('drag'))return; rz.classList.remove('drag'); document.body.style.userSelect=''; localStorage.setItem('vl-leftW',String(Math.round(cur()))); };
+  rz.addEventListener('pointerup',end); rz.addEventListener('pointercancel',end);
+  rz.addEventListener('keydown',e=>{ const d=e.key==='ArrowLeft'?-24:e.key==='ArrowRight'?24:0; if(!d)return; e.preventDefault(); localStorage.setItem('vl-leftW',String(setLeftW(cur()+d))); redraw(); });
+  rz.addEventListener('dblclick',()=>{ localStorage.removeItem('vl-leftW'); $('layout').style.removeProperty('--leftW'); redraw(); });
+})();
+function applyLayout(){
+  const scen=TAB==='scen', rec=TAB==='rec', split=scen&&!!SCN.sel;
+  $('layout').classList.toggle('split',split);
+  $('pg-scen').hidden=!scen; $('pg-rec').hidden=!rec; $('pg-monitor').hidden=!(TAB==='mon'||split);
+  $('slist').hidden=split; $('resizer').hidden=!split; archDD.refresh();
+  $('tabMon').setAttribute('aria-selected',String(TAB==='mon')); $('tabScen').setAttribute('aria-selected',String(scen)); $('tabRec').setAttribute('aria-selected',String(rec));
+  setTop();
+  if(!$('pg-monitor').hidden) requestAnimationFrame(draw);   // chart widths changed
+}
+function showTab(which){
+  TAB=which;
+  if(which==='scen'){ const m=location.hash.match(/^#scenarios\/([a-z0-9-]+)$/); scLoad(m&&m[1]); if(!SCN.sel&&!m) history.replaceState(null,'','#scenarios'); }
+  else if(which==='rec'){ recLoad(); history.replaceState(null,'','#recordings'); }
+  else history.replaceState(null,'','#');
+  applyLayout();
+}
+function setTop(){ document.documentElement.style.setProperty('--topH',document.querySelector('.top').offsetHeight+'px'); }
+$('tabMon').onclick=()=>showTab('mon'); $('tabScen').onclick=()=>showTab('scen'); $('tabRec').onclick=()=>showTab('rec');
+addEventListener('resize',setTop);
+
+async function scLoad(want){   // want: a scenario id from the address, e.g. #scenarios/cpu-throttling
+  if(SCN.data&&!SCN.data.error){ if(want&&scOf(want)) scOpen(want); scPoll(); return; }
+  try{ SCN.data=await (await fetch('/api/scenarios')).json(); }catch(e){ SCN.data={error:'Cannot reach the server'}; }
+  scRenderList(); await scPoll();
+  if(want&&scOf(want)) scOpen(want);
+}
+async function scPoll(){
+  if($('pg-scen').hidden||!SCN.data||SCN.data.error)return;
+  try{ SCN.states=await (await fetch('/api/scenario/state')).json(); }catch(e){ return; }
+  const sig=JSON.stringify(SCN.states,(k,v)=>k==='out'||k==='log'?(v||'').length:v);
+  if(sig!==SCN.sig){ SCN.sig=sig; scRenderList(); scUpdate(); }
+}
+setInterval(()=>{ if(!$('pg-scen').hidden) scPoll(); },1500);
+
+function scRenderList(){
+  const box=$('slistbox'), d=SCN.data;
+  if(!d){ box.innerHTML='<div class="empty">Loading…</div>'; return; }
+  if(d.error){ box.innerHTML=`<div class="empty">${esc(d.error)}</div>`; return; }
+  const cats=['All',...new Set(d.scenarios.map(s=>s.category))];
+  $('scats').innerHTML=cats.map(c=>`<button type="button" class="chip${c===SCN.cat?' on':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+  const q=SCN.q.toLowerCase();
+  const list=d.scenarios.filter(s=>(SCN.cat==='All'||s.category===SCN.cat)&&
+    (!q||(s.title+' '+s.summary+' '+s.category+' '+s.template).toLowerCase().includes(q)));
+  let html='', last='';
+  for(const s of list){
+    html+=`<button type="button" class="sitem" data-id="${esc(s.id)}" aria-current="${s.id===SCN.sel}"><span class="t"><span class="tt">${esc(s.title)}</span><span class="catchip">${esc(s.category)}</span></span>`+
+          (badge(s.status)?`<span class="m">${badge(s.status)}</span>`:'')+`</button>`;
+  }
+  box.innerHTML=html||'<div class="empty">No scenario matches.</div>';
+  $('sideas').innerHTML=(d.ideas||[]).map(x=>`<li>${esc(x)}</li>`).join('');
+}
+$('scats').onclick=e=>{const b=e.target.closest('[data-cat]'); if(b){SCN.cat=b.dataset.cat; scRenderList();}};
+$('slistbox').onclick=e=>{const b=e.target.closest('[data-id]'); if(b) scOpen(b.dataset.id);};
+$('sq').oninput=e=>{SCN.q=e.target.value; scRenderList();};
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const scStateOf=async id=>{ try{ const j=await (await fetch('/api/scenario/state')).json(); return (j[id]||{}).state||'idle'; }catch(e){ return null; } };
+// Opening a scenario starts its environment (after the usual warning, if it has one)
+async function scAutoStart(id){
+  const sc=scOf(id); if(!sc)return;
+  for(let n=0;n<60;n++){
+    if(SCN.sel!==id||SCN.edit)return;
+    const st=await scStateOf(id);
+    const docker=(SCN.data.templates[sc.template]||{}).kind==='docker';
+    // idle: create it. stopped: start the same container again. ready: just connect the graphs (and recording) to it.
+    if(st==='idle'||st==='stopped'||(st==='ready'&&docker)){
+      if(st!=='ready'&&(sc.warnings||[]).length&&!confirm('Please read before you start:\n\n• '+sc.warnings.join('\n• ')+'\n\nStart the environment?'))return;
+      if(SCN.sel!==id)return;
+      await fetch('/api/scenario/start',{method:'POST',headers:{'X-Memlab':'1','Content-Type':'application/json'},body:JSON.stringify({id,confirm:true})});
+      SCN.sig=''; scPoll(); return;
+    }
+    if(st!=='cleaning')return;   // already started, being prepared, or failed: leave it alone
+    await sleep(1500);
+  }
+}
+// Leaving a scenario removes its environment. If it is still being created, wait for that to finish first.
+async function scLeave(id){
+  SCN.leaving.add(id);
+  for(let n=0;n<400;n++){
+    if(!SCN.leaving.has(id))return;   // opened again meanwhile
+    const st=await scStateOf(id);
+    if(st===null||st==='idle'||st==='cleaning'){ SCN.leaving.delete(id); return; }
+    if(!BUSY.includes(st)){
+      SCN.leaving.delete(id);
+      await fetch('/api/scenario/cleanup',{method:'POST',headers:{'X-Memlab':'1','Content-Type':'application/json'},body:JSON.stringify({id})});
+      SCN.sig=''; scPoll(); return;
+    }
+    await sleep(2000);
+  }
+  SCN.leaving.delete(id);
+}
+function scOpen(id){
+  const sc=scOf(id); if(!sc)return;
+  const prev=SCN.sel; SCN.leaving.delete(id); if(prev&&prev!==id){ for(const k in SCN.loop) if(k.startsWith(prev+':')) SCN.loop[k].cancel=true; if(SCN.all[prev]) SCN.all[prev].cancel=true; scLeave(prev); }
+  SCN.sel=id; SCN.edit=false; SCN.cache={}; SCN.hl=-1; SCN.hlMark=null; history.replaceState(null,'','#scenarios/'+id); if(!SCN.intro) SCN.intro=$('sdetail').innerHTML;
+  const tpl=SCN.data.templates[sc.template]||{};
+  const docker=tpl.kind==='docker'?'docker run -d --name memlab-'+id+' --label memlab=1 '+[...(tpl.args||[]),...(sc.extra_args||[])].join(' ')+' '+tpl.image+' sleep infinity':'';
+  $('sdetail').innerHTML=`
+  <div class="card">
+    <div class="shead"><h2 class="stitle">${esc(sc.title)}</h2>${badge(sc.status)}<button type="button" class="editbtn" id="sc-edit">Edit</button><button type="button" class="back" id="sc-back">← All scenarios</button></div>
+    ${(sc.reproduces||sc.problem)?`<div class="about">${sc.reproduces?`<p><b>Reproduces</b>${esc(sc.reproduces)}</p>`:''}${sc.problem?`<p><b>Problem</b>${esc(sc.problem)}</p>`:''}</div>`:`<p class="ssub">${esc(sc.summary)}</p>`}
+    ${docker?`<pre class="cmd">${esc(docker)}</pre>`:''}
+    <div id="sc-warn"></div><div id="sc-env"></div>
+  </div>
+  <div class="card"><h3>Run</h3><p class="ssub"><b>Watch:</b> ${esc(sc.watch||'')}</p><div id="sc-steps"></div></div>`;
+  scRenderList(); scUpdate(); applyLayout(); $('pg-scen').scrollTop=0;
+  if(prev!==id) scAutoStart(id);
+}
+function scEditView(){
+  const id=SCN.sel, sc=scOf(id); if(!sc)return;
+  const lock=!!sc.cmd_locked, cats=[...new Set(SCN.data.scenarios.map(x=>x.category))];
+  const stepHTML=(s,i)=>{
+    const host=s&&s.where==='host', fixed=host||lock;
+    return `<div class="edstep" data-i="${i==null?'':i}">
+      <input type="text" class="e-desc" maxlength="300" value="${esc(s?s.desc:'')}" placeholder="What this step does">
+      <div class="meta">${host?'<span class="tag">on your Mac</span>':''}<span class="sp"></span>${host||lock?'':'<button type="button" class="del" data-rmstep>Remove</button>'}</div>
+      <textarea class="mono e-cmd" rows="${Math.min(8,Math.max(2,((s&&s.cmd)||'').split('\n').length+1))}" maxlength="4000" placeholder="Command to run in the container" ${fixed?'readonly':''}>${esc(s?s.cmd:'')}</textarea>
+      ${fixed?`<p class="lock">${host?'This command runs on your Mac, so it can only be changed in scenarios.json.':'This scenario runs privileged or changes VM-wide settings, so its commands can only be changed in scenarios.json.'}</p>`:''}</div>`;
+  };
+  const txt=(k,label,rows)=>`<label>${label}<textarea data-f="${k}" rows="${rows}">${esc(sc[k]||'')}</textarea></label>`;
+  $('sdetail').innerHTML=`<div class="card edform">
+    <div class="shead"><h2 class="stitle">Edit scenario</h2><button type="button" class="back" id="sc-cancel">Cancel</button></div>
+    <p class="ssub">Saved into scenarios.json. Template <b>${esc(sc.template)}</b> and the setup stay as they are${lock?'; commands are read-only here':''}.</p>
+    <label>Title<input type="text" data-f="title" maxlength="200" value="${esc(sc.title)}"></label>
+    <label>Category<input type="text" data-f="category" maxlength="40" list="edcats" value="${esc(sc.category)}"></label>
+    <datalist id="edcats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+    ${txt('summary','Summary (used in search)',2)}
+    ${txt('reproduces','Reproduces: what is set up and done',3)}
+    ${txt('problem','Problem: what goes wrong, and how it shows up',4)}
+    ${txt('watch','What to watch in the graphs',2)}
+    <label>Highlight these graphs</label><div class="focuslist" id="edfocus">${[...CHARTS.map(c=>c.title),PROCS].map(t=>`<label><input type="checkbox" value="${esc(t)}"${(sc.focus||[]).includes(t)?' checked':''}>${esc(t)}</label>`).join('')}</div>
+    <label>Steps</label><div id="edsteps">${sc.steps.map((x,i)=>stepHTML(x,i)).join('')}</div>
+    ${lock?'':'<button type="button" id="sc-addstep">+ Add step</button>'}
+    ${txt('expect','Expected result',3)}
+    ${txt('explain','Why it happens',4)}
+    <p class="err" id="ed-err"></p>
+    <div class="edbar"><button type="button" id="sc-save" class="primary">Save</button><button type="button" id="sc-cancel2">Cancel</button><span class="sp"></span></div>
+  </div>`;
+  SCN.stepHTML=stepHTML; SCN.edit=true; $('pg-scen').scrollTop=0;
+}
+async function scSave(){
+  const id=SCN.sel, f={}; document.querySelectorAll('#sdetail [data-f]').forEach(e=>{f[e.dataset.f]=e.value;});
+  const steps=[...document.querySelectorAll('#edsteps .edstep')].map(r=>({i:r.dataset.i===''?null:+r.dataset.i,desc:r.querySelector('.e-desc').value,cmd:r.querySelector('.e-cmd').value}));
+  const btn=$('sc-save'); btn.disabled=true;
+  const focus=[...document.querySelectorAll('#edfocus input:checked')].map(x=>x.value);
+  const r=await fetch('/api/scenario/save',{method:'POST',headers:{'X-Memlab':'1','Content-Type':'application/json'},body:JSON.stringify({id,fields:f,steps,focus})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){ $('ed-err').textContent=j.error||'Could not save'; btn.disabled=false; return; }
+  SCN.data=await (await fetch('/api/scenarios')).json(); SCN.sig=''; scOpen(id);
+}
+// Seconds counter next to a running step; a step that starts a background load shows how long that load keeps going.
+function tickSteps(){
+  const now=Date.now()/1000;
+  const al=document.getElementById('allstat'); if(al){ const A=SCN.all[SCN.sel], sc=scOf(SCN.sel); al.textContent=A&&sc?(A.n>1?`round ${A.round} of ${A.n} · ${A.n-A.round} left · `:'')+`step ${A.i+1} of ${sc.steps.length}`+(A.next?` · next in ${Math.max(0,Math.ceil(A.next-now))} s`:'')+(A.cancel?' · stopping':''):''; }
+  for(const el of document.querySelectorAll('#sc-steps .repstat[data-repkey]')){
+    const L=SCN.loop[el.dataset.repkey];
+    el.textContent=!L?'':`run ${L.k} of ${L.n} · ${L.n-L.k} left`+(L.next?` · next in ${Math.max(0,Math.ceil(L.next-now))} s`:'')+(L.cancel?' · stopping':'');
+  }
+  for(const el of document.querySelectorAll('#sc-steps .res[data-live]')){
+    const t0=+el.dataset.t0, runs=+el.dataset.runs, e=Math.max(0,now-t0), run=el.dataset.run==='1';
+    if(run) el.textContent='running… '+Math.floor(e)+' s'+(runs?' / about '+runs+' s':'');
+    else if(el.dataset.bg==='1'){ const left=Math.ceil(runs-e); el.textContent=left>0?'started · keeps running in the container for about '+(left>=120?Math.ceil(left/60)+' more min':left+' more s'):'started · has finished'; }
+  }
+}
+setInterval(tickSteps,1000);
+function setHTML(id,html){
+  if(id==='sc-steps'&&document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.rep')) return;   // do not pull the field away while someone types; it is redrawn when they leave it
+  if(SCN.cache[id]!==html&&$(id)){ $(id).innerHTML=html; SCN.cache[id]=html; } }
+const repOf=(id,i)=>SCN.rep[id+':'+i]||{n:1,gap:0};
+const redrawSteps=()=>{ SCN.cache['sc-steps']=''; scUpdate(); };
+// Play the whole scenario: every step in order, each as often as its repeat setting says.
+const allCfg=id=>SCN.allcfg[id]||{n:1,sg:0,rg:0};
+async function runAll(id){
+  const sc=scOf(id); if(!sc||SCN.all[id])return;
+  const {n,sg,rg}=allCfg(id), A=SCN.all[id]={cancel:false,i:0,round:1,n,next:0}; redrawSteps();
+  const pause=async sec=>{ if(sec<=0||A.cancel)return; A.next=Date.now()/1000+sec; while(!A.cancel&&Date.now()/1000<A.next) await sleep(300); A.next=0; };
+  try{
+    for(let r=1;r<=n&&!A.cancel;r++){
+      A.round=r;
+      for(let i=0;i<sc.steps.length&&!A.cancel;i++){ A.i=i; await runRepeated(id,i); if(i<sc.steps.length-1) await pause(sg); }
+      if(r<n) await pause(rg);
+    }
+  }finally{ delete SCN.all[id]; redrawSteps(); }
+}
+function stopAll(id){
+  const A=SCN.all[id]; if(A) A.cancel=true;
+  for(const k in SCN.loop) if(k.startsWith(id+':')) SCN.loop[k].cancel=true;
+  for(const [i,r] of Object.entries(stOf(id).steps||{})) if(r.state==='running') post('/api/scenario/stop',{id,step:+i});
+}
+// Run one step several times in a row (the page asks for one run at a time, so every run is the same command from scenarios.json)
+async function runRepeated(id,i){
+  const key=id+':'+i, {n,gap}=repOf(id,i); if(SCN.loop[key])return;
+  const L=SCN.loop[key]={k:0,n,cancel:false,next:0}; redrawSteps();
+  const hdr={'X-Memlab':'1','Content-Type':'application/json'};
+  const steps=async()=>{ try{ return ((await (await fetch('/api/scenario/state')).json())[id]||{}).steps||{}; }catch(e){ return null; } };
+  try{
+    for(let k=1;k<=n&&!L.cancel;k++){
+      L.k=k; L.next=0;
+      const prev=((await steps())||{})[i]||{};
+      const r=await fetch('/api/scenario/step',{method:'POST',headers:hdr,body:JSON.stringify({id,step:i})});
+      if(!r.ok){ const j=await r.json().catch(()=>({})); toast(j.error||'Could not run the step'); break; }
+      SCN.sig=''; scPoll();
+      for(let w=0;!L.cancel&&w<7200;w++){   // wait for this run to finish (up to an hour)
+        await sleep(500);
+        const cur=((await steps())||{})[i];
+        if(cur&&cur.t0!==prev.t0&&cur.state!=='running')break;
+      }
+      if(k<n&&!L.cancel&&gap>0){ L.next=Date.now()/1000+gap; while(!L.cancel&&Date.now()/1000<L.next) await sleep(300); L.next=0; }
+    }
+  }finally{ delete SCN.loop[key]; SCN.sig=''; scPoll(); redrawSteps(); }
+}
+document.addEventListener('focusout',e=>{ if(e.target.closest&&e.target.closest('.rep')) setTimeout(redrawSteps,50); });
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset&&t.dataset.allcfg&&SCN.sel){ const k=t.dataset.allcfg, v=Math.max(k==='n'?1:0,Math.min(k==='n'?99:3600,Math.floor(+t.value)||0)); SCN.allcfg[SCN.sel]={...allCfg(SCN.sel),[k]:v}; return; }
+  if(!(t.dataset&&(t.dataset.rep!==undefined||t.dataset.gap!==undefined))||!SCN.sel)return;
+  const i=t.dataset.rep!==undefined?t.dataset.rep:t.dataset.gap, key=SCN.sel+':'+i, cur=SCN.rep[key]||{n:1,gap:0};
+  const v=Math.max(0,Math.min(t.dataset.rep!==undefined?99:3600,Math.floor(+t.value)||0));
+  SCN.rep[key]=t.dataset.rep!==undefined?{...cur,n:Math.max(1,v)}:{...cur,gap:v};
+});
+function scUpdate(){
+  const id=SCN.sel, sc=scOf(id); if(!sc||!$('sc-env'))return;
+  const st=stOf(id), ready=st.state==='ready', busy=BUSY.includes(st.state);
+  // warnings
+  setHTML('sc-warn',(sc.warnings||[]).length&&!ready?`<div class="warnbox"><b>Before you start</b><ul>${sc.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`:'');
+  // environment
+  const label={idle:'Not started',creating:'Creating the environment…',preparing:'Preparing (installing packages, this can take a few minutes)…',ready:'Environment ready',stopped:'Environment stopped (it was killed or stopped)',error:'Something went wrong',cleaning:'Cleaning up…'}[st.state]||st.state;
+  const dot=ready?'<span class="dot running"></span>':'';
+  setHTML('sc-env',`<div class="envrow">${dot}<b>${esc(label)}</b><span class="sp"></span>`+
+    `<button type="button" id="sc-start" ${busy||ready?'disabled':''}>Start environment</button>`+
+        `<button type="button" id="sc-clean" class="del" ${busy?'disabled':''}>Clean up</button></div>`+
+    (st.error?`<p class="err">${esc(st.error)}</p>`:''));
+  // steps
+  const allOn=!!SCN.all[id], ac=allCfg(id);
+  setHTML('sc-steps',`<div class="allrow"><button type="button" id="sc-all" ${allOn?'class="stop"':ready?'':'disabled'} title="${ready?'Run every step in order, each one as often as its repeat setting says':'Start the environment first'}">${allOn?'Stop all':'▶ Run all steps'+(ac.n>1?' ×'+ac.n:'')}</button><span class="rep" title="Run the whole scenario again and again. Pauses: between one command and the next, and between rounds.">repeat all <input type="number" min="1" max="99" data-allcfg="n" value="${ac.n}" aria-label="Number of rounds"> × pause between commands <input type="number" class="gapin" min="0" max="3600" data-allcfg="sg" value="${ac.sg}" aria-label="Seconds between commands"> s · between rounds <input type="number" class="gapin" min="0" max="3600" data-allcfg="rg" value="${ac.rg}" aria-label="Seconds between rounds"> s</span></div><div class="sline"><span class="repstat" id="allstat"></span></div><ol class="steps">`+sc.steps.map((s,i)=>{
+    const r=(st.steps||{})[i], run=r&&r.state==='running', host=s.where==='host', rp=repOf(id,i), loopOn=!!SCN.loop[id+':'+i];
+    if(r&&r.out) SCN.lastOut[id+':'+i]=r.out;   // keep showing the previous output while the step runs again, so the page does not jump
+    const shownOut=(r&&r.out)||(run?SCN.lastOut[id+':'+i]:'')||'';
+    const live=r&&r.t0&&(run||(s.background&&s.runs_for)), res=r?`<span class="res"${live?` data-live="1" data-t0="${r.t0}" data-runs="${s.runs_for||0}" data-bg="${s.background&&r.rc===0?1:0}" data-run="${run?1:0}"`:''}>${run?'running…':`exit ${r.rc===null?'?':r.rc} · ${(r.t1-r.t0).toFixed(1)} s`}</span>`:'';
+    return `<li${SCN.hl===i?' class="hit"':''}><div class="srow"><b>${esc(s.desc)}</b> ${host?'<span class="tag">on your Mac</span>':''}</div>`+
+      `<pre class="cmd">${esc(subst(s.cmd,id))}</pre>`+
+      `<div class="sact"><button type="button" data-run="${i}" ${ready&&!run&&!loopOn&&!allOn?'':'disabled'} title="${ready?'':'Start the environment first'}">Run${rp.n>1?' ×'+rp.n:''}</button>`+
+      (run||loopOn?`<button type="button" class="stop" data-stopstep="${i}">Stop</button>`:'')+
+      `<button type="button" data-copy="${i}">Copy</button>`+
+      `<span class="rep" title="Run this step again and again. Each run shows up as its own band in the graphs.">repeat <input type="number" min="1" max="99" data-rep="${i}" value="${rp.n}" aria-label="Number of runs"> × every <input type="number" class="gapin" min="0" max="3600" data-gap="${i}" value="${rp.gap}" aria-label="Seconds between runs"> s</span>`+
+      `</div><div class="sline">${res||'<span class="res">not run yet</span>'}<span class="repstat" data-repkey="${id}:${i}"></span></div>`+
+      (shownOut?`<pre class="sout"${r&&r.out?'':' style="opacity:.55"'}>${esc(shownOut)}</pre>`:'')+`</li>`;}).join('')+`</ol>`);
+}
+$('sdetail').onclick=async e=>{
+  const id=SCN.sel, sc=scOf(id); if(!sc)return;
+  const b=e.target.closest('button,a'); if(!b)return;
+  if(b.id==='sc-start'){
+    if((sc.warnings||[]).length&&!confirm('Please read before you start:\n\n• '+sc.warnings.join('\n• ')+'\n\nStart the environment?'))return;
+    await post('/api/scenario/start',{id,confirm:true}); await scPoll(); return; }
+  if(b.id==='sc-edit'){ scEditView(); return; }
+  if(b.id==='sc-cancel'||b.id==='sc-cancel2'){ scOpen(id); return; }
+  if(b.id==='sc-save'){ await scSave(); return; }
+  if(b.id==='sc-addstep'){ $('edsteps').insertAdjacentHTML('beforeend',SCN.stepHTML(null,null)); $('edsteps').lastElementChild.querySelector('.e-desc').focus(); return; }
+  if(b.dataset.rmstep!==undefined){ if(document.querySelectorAll('#edsteps .edstep').length>1) b.closest('.edstep').remove(); return; }
+  if(b.id==='sc-back'){ for(const k in SCN.loop) if(k.startsWith(id+':')) SCN.loop[k].cancel=true; if(SCN.all[id]) SCN.all[id].cancel=true; scLeave(id); SCN.sel=null; history.replaceState(null,'','#scenarios'); $('sdetail').innerHTML=SCN.intro; scRenderList(); applyLayout(); return; }
+  if(b.id==='sc-clean'){
+    if(!confirm('Clean up "'+sc.title+'"?\n\nThis removes only the containers, networks and volumes this scenario created (label memlab=1, name memlab-'+id+'…), and puts VM-wide settings back.'))return;
+    await post('/api/scenario/cleanup',{id}); SCN.sig=''; await scPoll(); return; }
+  if(b.id==='sc-all'){ if(SCN.all[id]) stopAll(id); else runAll(id); return; }
+  if(b.dataset.run!==undefined){
+    b.disabled=true;
+    if(repOf(id,+b.dataset.run).n>1){ runRepeated(id,+b.dataset.run); return; }
+    await post('/api/scenario/step',{id,step:+b.dataset.run}); SCN.sig=''; await scPoll(); return; }
+  if(b.dataset.stopstep!==undefined){
+    const L=SCN.loop[id+':'+b.dataset.stopstep]; if(L){ L.cancel=true; tickSteps(); }
+    if(SCN.all[id]) SCN.all[id].cancel=true;   // stopping one step of a Run all stops the whole run
+    await post('/api/scenario/stop',{id,step:+b.dataset.stopstep}); return; }
+  if(b.dataset.copy!==undefined){ try{ await navigator.clipboard.writeText(subst(sc.steps[+b.dataset.copy].cmd,id)); b.textContent='Copied'; setTimeout(()=>{b.textContent='Copy';},1200);}catch(err){} }
+};
+
+setTop();
+let ARCH=[];
+const archShown=()=>inScen()?ARCH.filter(l=>l.target==='memlab-'+SCN.sel):ARCH;   // in a scenario: only this scenario's container
+const archLabel=l=>`${l.target} · ${clockD(l.mtime)} (${l.size>1048576?(l.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(l.size/1024))+' KB'})`;
+const archDD=makeDD($('archdd'),{label:'Recording',
+  items:()=>[{v:'',l:'Now (live)'},...archShown().map(l=>({v:l.file,l:archLabel(l)}))],
+  value:()=>arch||'', onPick:f=>loadArch(f),
+  text:it=>it?it.l:(arch?((l=>l?archLabel(l):arch)(ARCH.find(x=>x.file===arch))):'Now (live)')});
+let speed=4;
+makeDD($('speeddd'),{label:'Speed',items:()=>[1,4,16,64].map(v=>({v,l:v+'×'})),value:()=>speed,onPick:v=>{speed=v;}});
+async function archList(){
+  try{ ARCH=await (await fetch('/api/logs')).json(); archDD.refresh(); }catch(e){}
+}
+// ---- Recordings page: list, pick, delete
+const REC={files:[],sel:new Set(),cont:''};
+const recStart=f=>{ const m=f.match(/-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)\.jsonl$/); return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime()/1000:null; };
+const recSize=b=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const recLen=sec=>{ if(sec==null||sec<0)return '-'; sec=Math.round(sec); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), r=sec%60; return h?`${h} h ${m} min`:m?`${m} min ${r} s`:`${r} s`; };
+const recShown=()=>REC.cont?REC.files.filter(l=>l.target===REC.cont):REC.files;
+const recDeletable=()=>recShown().filter(l=>!l.active);
+async function recLoad(){
+  try{ REC.files=await (await fetch('/api/logs?all=1')).json(); }catch(e){ return; }
+  const have=new Set(REC.files.map(l=>l.file)); for(const f of [...REC.sel]) if(!have.has(f)||REC.files.find(l=>l.file===f).active) REC.sel.delete(f);
+  if(REC.cont&&!REC.files.some(l=>l.target===REC.cont)) REC.cont='';
+  recRender();
+}
+function recRender(){
+  const rows=recShown(), total=REC.files.reduce((a,l)=>a+l.size,0);
+  $('recsum').textContent=`${REC.files.length} recordings · ${recSize(total)}`;
+  $('recempty').hidden=rows.length>0;
+  $('recrows').innerHTML=rows.map(l=>{
+    const st=recStart(l.file), len=st==null?null:l.mtime-st, on=REC.sel.has(l.file);
+    return `<tr class="${on?'sel':''}"><td class="ck"><input type="checkbox" data-f="${esc(l.file)}" ${on?'checked':''} ${l.active?'disabled':''} aria-label="Select ${esc(l.file)}"></td>`+
+      `<td>${esc(l.target)}${l.active?'<span class="livetag">recording now</span>':''}</td><td>${st==null?'-':esc(clockD(st))}</td><td>${l.active?'running':esc(recLen(len))}</td><td class="num">${recSize(l.size)}</td>`+
+      `<td class="act"><button type="button" data-view="${esc(l.file)}">View</button><button type="button" class="del" data-del="${esc(l.file)}" ${l.active?'disabled':''}>Delete</button></td></tr>`;
+  }).join('');
+  const d=recDeletable(), n=d.filter(l=>REC.sel.has(l.file)).length, all=$('recall');
+  all.checked=d.length>0&&n===d.length; all.indeterminate=n>0&&n<d.length; all.disabled=!d.length;
+  $('recdel').disabled=!REC.sel.size; $('recdel').textContent=REC.sel.size?`Delete selected (${REC.sel.size})`:'Delete selected';
+  recCont.refresh();
+}
+async function recDelete(files){
+  const r=await fetch('/api/logs/delete',{method:'POST',headers:{'Content-Type':'application/json','X-Memlab':'1'},body:JSON.stringify({files})});
+  const d=await r.json();
+  if(!r.ok){ toast(d.error||'Could not delete'); return; }
+  for(const f of d.deleted) REC.sel.delete(f);
+  if(arch&&d.deleted.includes(arch)) goLive();
+  if(d.skipped.length) toast(`Deleted ${d.deleted.length}. Skipped ${d.skipped.length}: ${d.skipped[0].reason}`);
+  await recLoad(); archList();
+}
+$('recrows').addEventListener('change',e=>{ const c=e.target.closest('input[data-f]'); if(!c)return; c.checked?REC.sel.add(c.dataset.f):REC.sel.delete(c.dataset.f); recRender(); });
+$('recall').addEventListener('change',e=>{ for(const l of recDeletable()) e.target.checked?REC.sel.add(l.file):REC.sel.delete(l.file); recRender(); });
+$('recrows').addEventListener('click',e=>{
+  const v=e.target.closest('[data-view]'), d=e.target.closest('[data-del]');
+  if(v){ showTab('mon'); loadArch(v.dataset.view); return; }
+  if(d&&!d.disabled){ if(confirm('Delete this recording?\n\n'+d.dataset.del+'\n\nThis cannot be undone.')) recDelete([d.dataset.del]); }
+  const tr=e.target.closest('tr'); if(tr&&!e.target.closest('button,input')){ const c=tr.querySelector('input[data-f]'); if(c&&!c.disabled){ c.checked=!c.checked; c.dispatchEvent(new Event('change',{bubbles:true})); } }
+});
+$('recdel').onclick=()=>{ const n=REC.sel.size; if(n&&confirm(`Delete ${n} recording${n>1?'s':''}?\n\nThis cannot be undone.`)) recDelete([...REC.sel]); };
+const recCont=makeDD($('reccont'),{label:'Container',
+  items:()=>{ const c={}; for(const l of REC.files) c[l.target]=(c[l.target]||0)+1; return [{v:'',l:`All (${REC.files.length})`},...Object.keys(c).sort().map(k=>({v:k,l:`${k} (${c[k]})`}))]; },
+  value:()=>REC.cont, onPick:v=>{ REC.cont=v; recRender(); }});
+setInterval(()=>{ if(TAB==='rec') recLoad(); },5000);
+if(/^#scenarios/.test(location.hash)) showTab('scen'); else if(/^#recordings/.test(location.hash)) showTab('rec');
+const tDD=makeDD($('target'),{label:'Container',
+  items:()=>[{v:'',l:'Select container'},...CONTS.map(n=>({v:n,l:n}))],
+  value:()=>$('target').dataset.cur||'', onPick:v=>{ if(v) post('/api/target',{name:v}); },
+  text:it=>it?it.l:($('target').dataset.cur||'Select container')});
+list(); clist(); archList(); setInterval(list,5000); setInterval(clist,3000); setInterval(archList,10000); poll(); addEventListener('resize',draw);
+</script></body></html>

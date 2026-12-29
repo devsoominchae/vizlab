@@ -1,0 +1,1384 @@
+{
+ "_readme": "Viz Lab scenarios. Treat this file like code: host steps run on your machine exactly as written here. Running a step sends only a scenario id and a step number, never a command. The Edit button may change texts and commands that run inside an ordinary container, but never a host step, a template or a VM-wide setting. {name} in a command becomes memlab-<id>. Containers, networks and volumes a scenario creates must carry the label memlab=1 and a name that starts with memlab-<id>; Cleanup removes only those. a step may have runs_for (seconds it keeps running, shown while it runs) and background true (the step returns at once but its load keeps running that long). focus lists the graph titles to highlight (and \"Processes (OOM score)\" to show the per-process table) while the scenario is open. status is verified (run in Viz Lab, result matched), from-docs (taken from the study doc, not re-run) or draft (newly written, not verified).",
+ "templates": {
+  "mem": {
+   "label": "Memory limit 300 MB, no swap, 256 MB /dev/shm",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [
+    "--memory=300m",
+    "--memory-swap=300m",
+    "--shm-size=256m"
+   ],
+   "prep": []
+  },
+  "swap": {
+   "label": "Memory limit 300 MB, 200 MB of swap allowed",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [
+    "--memory=300m",
+    "--memory-swap=500m"
+   ],
+   "prep": []
+  },
+  "nolimit": {
+   "label": "No limits",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [],
+   "prep": []
+  },
+  "cpu1": {
+   "label": "CPU limit 1 core",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [
+    "--cpus=1"
+   ],
+   "prep": []
+  },
+  "cpu2": {
+   "label": "CPU limit 2 cores, stress-ng installed",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [
+    "--cpus=2"
+   ],
+   "prep": [
+    "apt-get update && apt-get install -y stress-ng"
+   ]
+  },
+  "inode": {
+   "label": "50 MB tmpfs at /mnt/inode with only 1000 inodes",
+   "kind": "docker",
+   "image": "python:3.12-slim",
+   "args": [
+    "--tmpfs",
+    "/mnt/inode:size=50m,nr_inodes=1000"
+   ],
+   "prep": []
+  },
+  "priv": {
+   "label": "Privileged Ubuntu 24.04 with LVM, XFS, ext4, iotop, sysstat, dig, stress-ng",
+   "kind": "docker",
+   "image": "ubuntu:24.04",
+   "args": [
+    "--privileged",
+    "-e",
+    "DM_DISABLE_UDEV=1"
+   ],
+   "privileged": true,
+   "prep": [
+    "apt-get update && apt-get install -y lvm2 xfsprogs e2fsprogs iotop sysstat dnsutils stress-ng python3 kmod procps"
+   ]
+  },
+  "kind": {
+   "label": "A local Kubernetes cluster named memlab (kind), driven from your Mac",
+   "kind": "kind"
+  },
+  "host-docker": {
+   "label": "Separate containers started with the docker command on your Mac",
+   "kind": "host-docker"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "reclaim-big-write",
+   "title": "Page reclaim: write more than the limit",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Write a file bigger than the memory limit and watch the kernel recycle its own page cache.",
+   "reproduces": "A container limited to 300 MB writes a 600 MB file, twice its limit.",
+   "problem": "Memory climbs to the limit and stays pinned there, which looks like a leak or an OOM kill about to happen. It is neither: file data goes through the page cache, which counts against the container, and the kernel keeps recycling old cache pages to make room. Normally the write simply goes through.",
+   "steps": [
+    {
+     "desc": "Write a 600 MB file into a container limited to 300 MB",
+     "cmd": "dd if=/dev/zero of=/root/big bs=1M count=600; sync"
+    }
+   ],
+   "watch": "Container / Memory: current, file and dirty. Page reclaim and pgscan by source: pgscan and pgsteal.",
+   "focus": [
+    "Memory (MB)",
+    "Page reclaim (MB/s)",
+    "pgscan by source (MB/s)"
+   ],
+   "expect": "current stays around 300 MB and never passes the limit. pgscan and pgsteal (mostly direct) go up. There is no OOM kill.",
+   "explain": "File data passes through the page cache, and the cache is charged to the container. When the cgroup reaches memory.max the kernel reclaims old clean pages (and writes dirty ones back) so the write can continue. Reclaim caused by the container's own limit shows up in the container's memory.stat, not in the VM-wide /proc/vmstat.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/big"
+    }
+   ]
+  },
+  {
+   "id": "reclaim-reread",
+   "title": "Page reclaim: read a big file again",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Read a file that is larger than the allowed cache.",
+   "reproduces": "A 600 MB file is written and then read back in a container whose cache can hold only about half of it.",
+   "problem": "Reading a file that is larger than the cache never gets faster. Every page that is read pushes an earlier one out, so nothing stays cached and a second read starts cold again. This is why a big data set that is read repeatedly from disk stays slow.",
+   "steps": [
+    {
+     "desc": "Write a 600 MB file",
+     "cmd": "dd if=/dev/zero of=/root/big bs=1M count=600; sync"
+    },
+    {
+     "desc": "Read it back and time it",
+     "cmd": "time cat /root/big > /dev/null"
+    }
+   ],
+   "watch": "Container / Memory: file. Page reclaim: pgscan and pgsteal.",
+   "focus": [
+    "Memory (MB)",
+    "Page reclaim (MB/s)"
+   ],
+   "expect": "pgscan and pgsteal grow by roughly the size of the file. file stays near the limit.",
+   "explain": "The file is twice the size of the cache the container may hold, so every new page evicts an old one and nothing is still cached when the read finishes. A second read would again start cold.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/big"
+    }
+   ]
+  },
+  {
+   "id": "anon-evicts-cache",
+   "title": "Anonymous memory pushes the cache out",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Fill the page cache, then allocate memory that cannot be dropped.",
+   "reproduces": "The page cache is filled with a 250 MB file, then a process takes 220 MB of ordinary (anonymous) memory in a container that has no swap.",
+   "problem": "The cached file disappears to make room for memory that cannot be dropped, and it does not come back when the process exits. A service gets slower after a memory-hungry job because its files have to be read from the disk again.",
+   "steps": [
+    {
+     "desc": "Fill the cache with a 250 MB file",
+     "cmd": "dd if=/dev/zero of=/root/big bs=1M count=250; sync"
+    },
+    {
+     "desc": "Allocate 220 MB of anonymous memory and hold it for 30 s",
+     "cmd": "python3 -c \"import time; x=bytes([1])*(220<<20); time.sleep(30)\"",
+     "runs_for": 30
+    },
+    {
+     "desc": "Look at anon and file after it has exited",
+     "cmd": "grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat"
+    }
+   ],
+   "watch": "Container / Memory: anon and file.",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "While the process runs, anon rises by about 220 MB and file shrinks. When the process exits anon drops, but file does not come back.",
+   "explain": "Anonymous memory has no file to be written back to and there is no swap, so the kernel can only free page cache to make room. Cache is refilled only when the files are read again.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/big"
+    }
+   ]
+  },
+  {
+   "id": "oom-no-swap",
+   "title": "OOM kill without swap",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Allocate more than the limit when there is nowhere to swap.",
+   "reproduces": "A process tries to use 320 MB in a container limited to 300 MB with no swap.",
+   "problem": "The process dies without printing anything. Its exit code is 137 (SIGKILL) and the container's oom_kill counter goes up. This is the classic 'my container was OOM-killed': the kernel had nothing left to reclaim, so it killed the process.",
+   "steps": [
+    {
+     "desc": "Allocate 320 MB in a 300 MB container",
+     "cmd": "python3 -c \"x=bytes([1])*(320<<20); print(1)\""
+    },
+    {
+     "desc": "Check the OOM counters",
+     "cmd": "grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/memory.events"
+    }
+   ],
+   "watch": "Container / Memory: file drops to almost 0. Commands table: the Exit column.",
+   "focus": [
+    "Memory (MB)",
+    "Processes (OOM score)"
+   ],
+   "expect": "Nothing is printed. The process is killed and the exit code is 137 (SIGKILL). memory.events shows oom_kill 1.",
+   "explain": "The container cannot reclaim enough: all cache is already gone and anonymous pages have no swap. The kernel's memory-cgroup OOM killer then kills a process in the cgroup. 137 = 128 + 9 (SIGKILL).",
+   "cleanup": []
+  },
+  {
+   "id": "swap-survives",
+   "title": "With swap the same allocation survives",
+   "category": "Memory",
+   "template": "swap",
+   "status": "verified",
+   "summary": "The same 320 MB allocation, but the container may swap 200 MB.",
+   "reproduces": "The same 320 MB allocation, in a container that may use 200 MB of swap.",
+   "problem": "The process that was killed in the no-swap case now stays alive: the kernel pushes the oldest pages out to swap instead of killing it. The price is that the container is using swap, which is slow (see 'Swap makes it slow').",
+   "steps": [
+    {
+     "desc": "Allocate 320 MB and hold it for 20 s",
+     "cmd": "python3 -c \"import time; x=bytes([1])*(320<<20); print(1); time.sleep(20)\"",
+     "runs_for": 20
+    }
+   ],
+   "watch": "Container / Memory: swap. Page reclaim: direct.",
+   "focus": [
+    "Memory (MB)",
+    "swap (MB)",
+    "pgscan by source (MB/s)"
+   ],
+   "expect": "1 is printed and the process stays alive. swap rises, direct reclaim is visible, and there is no kill.",
+   "explain": "memory.swap.max (here 200 MB) gives anonymous pages somewhere to go, so the kernel pushes the oldest pages to swap instead of killing.",
+   "cleanup": []
+  },
+  {
+   "id": "swap-is-slow",
+   "title": "Swap makes it slow",
+   "category": "Memory",
+   "template": "swap",
+   "status": "verified",
+   "summary": "The same loop, once with all its memory in RAM and once with part of it in swap. Compare the time of one pass.",
+   "reproduces": "The same loop runs twice: once with 200 MB, which fits in memory, and once with 400 MB, where 100 MB has to live in swap.",
+   "problem": "A program that does not crash becomes thousands of times slower. Swap saves a process from an OOM kill but not from slowness. A service that is up but extremely slow is the typical symptom.",
+   "steps": [
+    {
+     "desc": "Touch every page of 200 MB over and over for 10 s (fits in the 300 MB limit)",
+     "cmd": "python3 -c \"import time; a=bytearray([1])*(200<<20); z=bytes(len(a)//4096); t=time.time(); e=t+10; k=0; exec('while time.time()<e: a[::4096]=z; k+=1'); print('passes',k,'| ms per pass %.2f'%((time.time()-t)*1000/k))\"; grep -E '^(pswpin|pswpout) ' /sys/fs/cgroup/memory.stat",
+     "runs_for": 10
+    },
+    {
+     "desc": "Do the same with 400 MB for 10 s (100 MB too much, so some pages live in swap)",
+     "cmd": "python3 -c \"import time; a=bytearray([1])*(400<<20); z=bytes(len(a)//4096); t=time.time(); e=t+10; k=0; exec('while time.time()<e: a[::4096]=z; k+=1'); print('passes',k,'| ms per pass %.2f'%((time.time()-t)*1000/k))\"; grep -E '^(pswpin|pswpout) ' /sys/fs/cgroup/memory.stat",
+     "runs_for": 10
+    }
+   ],
+   "watch": "Container / Memory: current stays at the limit in step 2. swap, swap in / out and Memory stall (PSI) rise in step 2 only. The numbers that matter are in the step output: ms per pass.",
+   "focus": [
+    "Memory (MB)",
+    "swap (MB)",
+    "swap in / out (MB/s)",
+    "Memory stall (PSI, ms/s)"
+   ],
+   "expect": "Step 1: about 24,000 passes at roughly 0.4 ms each, and pswpin and pswpout stay 0. Step 2: only about 10 passes at roughly 1,000 ms each, which is more than 1,000 times slower, and pswpin and pswpout grow by hundreds of thousands of pages. The numbers differ between machines, the gap does not.",
+   "explain": "RAM answers in nanoseconds, swap lives on the disk and answers in microseconds to milliseconds. With 400 MB in a 300 MB limit the kernel keeps pushing out the pages that were used longest ago, and a loop that walks every page in the same order always needs exactly those pages next. So each pass swaps out pages and swaps the pages it needs back in (major page faults), and the process spends its time waiting for the disk. Swap saved this process from an OOM kill, but it did not make it fast. Thrashing is what this looks like when it goes on.",
+   "cleanup": []
+  },
+  {
+   "id": "page-cache-thrashing",
+   "title": "Thrashing without swap: the page cache",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "There is no swap here, and it still thrashes: a file that is bigger than the memory limit is read from the disk again and again.",
+   "reproduces": "A loop reads every page of a memory-mapped file over and over: once with a 200 MB file that fits, once with a 400 MB file that does not, in a 300 MB container with no swap.",
+   "problem": "The program is not killed and swap is never used, yet each pass takes seconds because every page is read from the disk again. Slow, short of memory and no error message: that is thrashing, here caused by the page cache.",
+   "steps": [
+    {
+     "desc": "Write a 400 MB file (synced in pieces, then dropped from the page cache)",
+     "cmd": "python3 -c \"import os; f=open('/root/pt.dat','wb'); [(f.write(bytes(1<<20)), f.flush(), os.fsync(f.fileno()) if i%32==31 else 0) for i in range(400)]; os.fsync(f.fileno()); os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED); f.close(); print('written 400 MB')\""
+    },
+    {
+     "desc": "Read every page of the first 200 MB over and over for 10 s (fits in 300 MB)",
+     "cmd": "python3 -c \"import mmap,time,resource as r; f=open('/root/pt.dat','rb'); m=mmap.mmap(f.fileno(),200<<20,prot=mmap.PROT_READ); m.madvise(mmap.MADV_RANDOM); a=r.getrusage(r.RUSAGE_SELF); t=time.time(); e=t+10; k=0; exec('while time.time()<e: sum(m[::4096]); k+=1'); b=r.getrusage(r.RUSAGE_SELF); print('passes',k,'| ms per pass %.2f'%((time.time()-t)*1000/k),'| major faults',b.ru_majflt-a.ru_majflt)\"",
+     "runs_for": 10
+    },
+    {
+     "desc": "Do the same with all 400 MB for 10 s (does not fit)",
+     "cmd": "python3 -c \"import mmap,time,resource as r; f=open('/root/pt.dat','rb'); m=mmap.mmap(f.fileno(),400<<20,prot=mmap.PROT_READ); m.madvise(mmap.MADV_RANDOM); a=r.getrusage(r.RUSAGE_SELF); t=time.time(); e=t+10; k=0; exec('while time.time()<e: sum(m[::4096]); k+=1'); b=r.getrusage(r.RUSAGE_SELF); print('passes',k,'| ms per pass %.2f'%((time.time()-t)*1000/k),'| major faults',b.ru_majflt-a.ru_majflt)\"",
+     "runs_for": 10
+    }
+   ],
+   "watch": "Container / Memory: file sits at the limit in step 3. Page faults: the major rate stays high only in step 3. Memory stall (PSI) and Disk read rise in step 3. swap stays at 0.",
+   "focus": [
+    "Memory (MB)",
+    "Page faults (/s)",
+    "Disk (MB/s)",
+    "Memory stall (PSI, ms/s)"
+   ],
+   "expect": "Step 2: about 16,000 to 19,000 passes at roughly 0.5 to 0.6 ms each. There are 51,200 major faults, all of them while the file is read the first time. Step 3: only about 3 passes at roughly 3,500 to 4,000 ms each, thousands of times slower, with about 256,000 major faults. There is no swap and no OOM kill. The numbers differ between machines, the gap does not.",
+   "explain": "Thrashing does not need swap. A file that is mapped into memory lives in the page cache, and the kernel can throw any of its clean pages away and read them again later. With 400 MB of file in a 300 MB limit, a loop that walks the pages in order always needs the page that was evicted just before, so every pass reads the file from the disk again (major page faults) and the process waits for it. Nothing is killed because dropping a clean page costs nothing, which is why this shows up as slowness and memory stall and not as an error. Anonymous memory without swap would be killed instead (see the OOM scenario).",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/pt.dat"
+    }
+   ]
+  },
+  {
+   "id": "thrashing",
+   "title": "Thrashing: touching more than fits",
+   "category": "Memory",
+   "template": "swap",
+   "status": "verified",
+   "summary": "Keep touching every page of a working set that is larger than the memory limit.",
+   "reproduces": "A process keeps touching every page of a 400 MB working set in a container that holds only 300 MB (swap is allowed).",
+   "problem": "The CPU is not computing, it is waiting while pages go out to swap and come back. Memory pressure (PSI) and swap I/O stay high and the program makes almost no progress. That is thrashing.",
+   "steps": [
+    {
+     "desc": "Touch 400 MB over and over for 30 s",
+     "cmd": "python3 -c \"import time; a=bytearray([1])*(400<<20); e=time.time()+30; exec('while time.time()<e: a[::4096]=bytes(len(a)//4096)')\"",
+     "runs_for": 30
+    }
+   ],
+   "watch": "Container: Memory stall (PSI), Disk (swap I/O), VM swap I/O.",
+   "focus": [
+    "Memory (MB)",
+    "Memory stall (PSI, ms/s)",
+    "swap in / out (MB/s)",
+    "Page faults (/s)",
+    "Disk (MB/s)",
+    "VM swap I/O (MB/s)"
+   ],
+   "expect": "Memory PSI jumps, disk I/O and swap I/O go up, and the loop makes little progress.",
+   "explain": "The working set does not fit, so every pass swaps pages out and then back in. The CPU spends its time waiting for memory instead of working, which is exactly what PSI some measures.",
+   "cleanup": []
+  },
+  {
+   "id": "psi-some-full",
+   "title": "memory.pressure: some versus full",
+   "category": "Memory",
+   "template": "swap",
+   "status": "verified",
+   "summary": "Read the raw pressure numbers while a process thrashes.",
+   "reproduces": "A process thrashes in the background while the raw memory.pressure file is printed every 2 seconds.",
+   "problem": "'The system is slow' needs a number. PSI says how much time is lost waiting for memory: some is the share of time at least one task was stalled, full is the share of time all of them were. Here you read the numbers exactly as the kernel reports them.",
+   "steps": [
+    {
+     "desc": "Thrash in the background and print memory.pressure every 2 s",
+     "cmd": "python3 -c \"import time; a=bytearray([1])*(400<<20); e=time.time()+30; exec('while time.time()<e: a[::4096]=bytes(len(a)//4096)')\" & P=$!; for i in 1 2 3 4 5 6; do sleep 2; cat /sys/fs/cgroup/memory.pressure; echo ---; done; kill $P; wait $P 2>/dev/null; true",
+     "runs_for": 12
+    }
+   ],
+   "watch": "Container: Memory stall (PSI). Two lines: some (at least one task stalled) and full (all non-idle tasks stalled). The raw numbers are in the step output.",
+   "focus": [
+    "Memory stall (PSI, ms/s)"
+   ],
+   "expect": "With one working process, full is close to some.",
+   "explain": "some means at least one task is stalled, full means all non-idle tasks are stalled at the same time. With a single worker the two nearly coincide; with several workers some would be larger than full.",
+   "cleanup": []
+  },
+  {
+   "id": "kswapd-background",
+   "title": "kswapd: background reclaim",
+   "category": "Memory",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Fill the Docker VM's free memory with page cache so the background reclaimer wakes up.",
+   "reproduces": "A container without any limit writes the VM's free memory plus 1 GB to disk.",
+   "problem": "With no cgroup limit nothing stops the page cache from filling the whole Docker VM. When free memory runs low, the background reclaimer kswapd starts working, and other containers in the VM can feel it. This scenario is heavy, so close other work first.",
+   "steps": [
+    {
+     "desc": "Check the free disk space first",
+     "cmd": "df -h /"
+    },
+    {
+     "desc": "Write free memory + 1 GB to disk",
+     "cmd": "dd if=/dev/zero of=/root/big bs=1M count=$(awk '/MemFree/{print int($2/1024)+1024}' /proc/meminfo); sync"
+    }
+   ],
+   "watch": "VM: page reclaim and pgscan by source (kswapd), VM memory (free and cache). Container: pgscan by source.",
+   "focus": [
+    "pgscan by source (MB/s)",
+    "VM page reclaim (MB/s)",
+    "VM pgscan by source (MB/s)",
+    "VM memory (MB)"
+   ],
+   "expect": "pgscan_kswapd rises in the VM section. The VM's free memory drops to its low watermark and cache grows.",
+   "explain": "Without a cgroup limit nothing stops the cache from growing until the whole VM is short of free pages. Then the per-VM kswapd thread reclaims in the background, which is what /proc/vmstat counts. A container limit makes the container reclaim by itself instead (direct reclaim).",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/big"
+    }
+   ],
+   "warn": [
+    "Writes about the VM's free memory plus 1 GB to the container's disk and pushes other containers' cache out of memory for a while. Check that Docker Desktop has enough free disk first."
+   ],
+   "disk_gb": 8
+  },
+  {
+   "id": "oom-score-adj",
+   "title": "oom_score_adj chooses the victim",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "See how oom_score_adj changes which process the kernel prefers to kill.",
+   "reproduces": "Two processes use the same amount of memory but one has oom_score_adj 500. Then the container is pushed over its limit.",
+   "problem": "When memory runs out the kernel has to choose who dies, and it is not always the process you would choose. oom_score_adj is the setting that makes a process the first victim or protects it.",
+   "steps": [
+    {
+     "desc": "Two equal processes, one with oom_score_adj 500: compare their scores",
+     "where": "container",
+     "cmd": "python3 -c \"import time; x=bytes([1])*(100<<20); time.sleep(8)\" & A=$!; (echo 500 > /proc/self/oom_score_adj; exec python3 -c \"import time; x=bytes([1])*(100<<20); time.sleep(8)\") & B=$!; sleep 2; for p in $A $B; do echo \"pid $p adj=$(cat /proc/$p/oom_score_adj) score=$(cat /proc/$p/oom_score)\"; done; wait",
+     "runs_for": 8
+    },
+    {
+     "desc": "Push the container over its limit and see what is killed",
+     "where": "container",
+     "cmd": "python3 -c \"import time; x=bytes([1])*(150<<20); time.sleep(14)\" & big=$!; (echo 500 > /proc/self/oom_score_adj; exec python3 -c \"import time; x=bytes([1])*(100<<20); time.sleep(14)\") & small=$!; sleep 3; python3 -c \"x=bytes([1])*(120<<20)\"; echo trigger=$?; wait $big; echo big=$?; wait $small; echo small=$?; grep oom_kill /sys/fs/cgroup/memory.events",
+     "runs_for": 14
+    }
+   ],
+   "watch": "Commands table: the output of each step (which process got 137).",
+   "focus": [
+    "Processes (OOM score)",
+    "Memory (MB)"
+   ],
+   "expect": "Step 1: with the same memory use, the process with adj 500 scores 1010 (the maximum is 1000 plus adj, capped) and the other about 680. Step 2: both big and small end with 137 and oom_kill is 2 here: the kernel kills one victim, and if memory is still short it kills the next.",
+   "explain": "oom_score is roughly the share of the cgroup's memory a process uses, plus oom_score_adj. Raising adj makes a process the preferred victim. The score is a ranking, and one OOM event can end more than one process.",
+   "cleanup": []
+  },
+  {
+   "id": "tmpfs-persists",
+   "title": "tmpfs memory stays after the process exits",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Files in /dev/shm are memory (shmem) and are not freed when their writer ends.",
+   "reproduces": "A process writes 100 MB into /dev/shm and exits.",
+   "problem": "The process is gone but the container's memory stays 100 MB higher. Files in tmpfs live in memory and belong to the file, not to the process, so the memory is not given back until the file is deleted. A leak in /dev/shm looks exactly like this.",
+   "steps": [
+    {
+     "desc": "Write 100 MB into /dev/shm from a process that then exits",
+     "cmd": "python3 -c \"open('/dev/shm/f','wb').write(bytes(100<<20))\"; grep shmem /sys/fs/cgroup/memory.stat"
+    },
+    {
+     "desc": "Delete the file",
+     "cmd": "rm /dev/shm/f; grep shmem /sys/fs/cgroup/memory.stat"
+    }
+   ],
+   "watch": "Container / Memory: current and file. The shmem value is printed in the step output.",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "After the process has exited shmem is still about 100 MB. After rm it is 0.",
+   "explain": "tmpfs pages belong to the file, not to the process. They are charged to the container until the file is deleted, and they can only leave memory through swap.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /dev/shm/f"
+    }
+   ]
+  },
+  {
+   "id": "tmpfs-deleted-open",
+   "title": "Deleted tmpfs file that is still open",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Delete a file in /dev/shm while a process still has it open.",
+   "reproduces": "A 200 MB file in /dev/shm is deleted while a process still has it open.",
+   "problem": "The file is gone from ls but its memory is not freed. A deleted file that is still open keeps its memory until the process closes it or exits, so memory is used that no directory listing explains.",
+   "steps": [
+    {
+     "desc": "Create 200 MB, open it, delete it, and watch shmem",
+     "cmd": "dd if=/dev/zero of=/dev/shm/f bs=1M count=200 2>/dev/null\npython3 -c \"import time; f=open('/dev/shm/f'); time.sleep(30)\" &\np=$!\nsleep 1\nrm /dev/shm/f\nls -l /proc/$p/fd\ngrep shmem /sys/fs/cgroup/memory.stat\nwait $p\ngrep shmem /sys/fs/cgroup/memory.stat",
+     "runs_for": 30
+    }
+   ],
+   "watch": "Container / Memory.",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "ls shows the file as (deleted). shmem stays at about 200 MB until the process exits, then drops.",
+   "explain": "Removing a name does not free the data while a file descriptor still refers to it. The memory is released only when the last reference is closed.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /dev/shm/f"
+    }
+   ]
+  },
+  {
+   "id": "memory-high",
+   "title": "memory.high: slow down instead of kill",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Set a soft limit below the hard limit.",
+   "reproduces": "memory.high, a soft limit, is set to 100 MB and a process allocates 150 MB.",
+   "problem": "Instead of being killed the process is slowed down: the kernel throttles allocations above memory.high. A service that becomes slow and runs into timeouts while memory is high, with no OOM kill in sight, can be a victim of this soft limit.",
+   "steps": [
+    {
+     "desc": "Set memory.high to 100 MB and allocate 150 MB",
+     "cmd": "echo 100M > /sys/fs/cgroup/memory.high; timeout 30 python3 -c \"x=bytes([1])*(150<<20)\"; echo exit=$?; grep -E '^(high|oom_kill) ' /sys/fs/cgroup/memory.events"
+    }
+   ],
+   "watch": "Container / Memory stall (PSI). The memory.events counters are in the step output.",
+   "focus": [
+    "Memory stall (PSI, ms/s)",
+    "Memory (MB)"
+   ],
+   "expect": "The high counter increases, oom_kill stays 0, and the allocation is slowed down (it may even hit the timeout).",
+   "explain": "Above memory.high the kernel throttles the allocating process and reclaims aggressively but does not kill. Only memory.max is a hard limit.",
+   "cleanup": [
+    {
+     "cmd": "echo max > /sys/fs/cgroup/memory.high"
+    }
+   ],
+   "extra_args": [
+    "--privileged"
+   ]
+  },
+  {
+   "id": "vsz-vs-rss",
+   "title": "VSZ versus RSS (demand paging)",
+   "category": "Memory",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Reserve 1 GB of address space without touching it.",
+   "reproduces": "A process reserves 1 GB of address space without using it.",
+   "problem": "Monitoring shows a huge virtual size (VSZ) and it looks like the process uses 1 GB. Only pages that were touched are real memory (RSS), so VSZ is the wrong number to raise an alarm on.",
+   "steps": [
+    {
+     "desc": "Map 1 GB and read VmSize and VmRSS",
+     "cmd": "python3 -c \"import mmap; m=mmap.mmap(-1,1<<30); print(open('/proc/self/status').read())\" | grep -E 'VmSize|VmRSS'"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "VmSize is more than 1 GB while VmRSS is small.",
+   "explain": "Virtual size is the address space a process has reserved; pages only become real memory when they are first touched. Memory limits count real pages, so a big VSZ does not use the limit.",
+   "cleanup": []
+  },
+  {
+   "id": "minor-vs-major-faults",
+   "title": "Page faults: minor versus major",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "A page fault is not an error. See which ones are cheap (minor) and which ones wait for the disk (major).",
+   "reproduces": "Pages are touched in different ways: brand-new memory, a file read cold from the disk, and the same file read again.",
+   "problem": "Page faults happen all the time and are not errors. What matters is the kind. A minor fault is cheap. A major fault waits for the disk or swap, and a steady stream of them means the working set no longer fits in memory.",
+   "steps": [
+    {
+     "desc": "Touch 200 MB of new memory, one page at a time",
+     "cmd": "python3 -c \"import mmap,resource as r; m=mmap.mmap(-1,200<<20); m.madvise(mmap.MADV_NOHUGEPAGE); a=r.getrusage(r.RUSAGE_SELF); [m.__setitem__(i,1) for i in range(0,len(m),4096)]; b=r.getrusage(r.RUSAGE_SELF); print('minor',b.ru_minflt-a.ru_minflt,'major',b.ru_majflt-a.ru_majflt)\""
+    },
+    {
+     "desc": "Write a 200 MB file, then drop it from the page cache",
+     "cmd": "python3 -c \"import os; f=open('/root/pf.dat','wb'); [f.write(bytes(1<<20)) for _ in range(200)]; f.flush(); os.fsync(f.fileno()); os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED); f.close(); print('written 200 MB and dropped from the page cache')\"; grep -E '^(file|pgfault|pgmajfault) ' /sys/fs/cgroup/memory.stat"
+    },
+    {
+     "desc": "Read that file through mmap: every page has to come from the disk",
+     "cmd": "python3 -c \"import mmap,resource as r; f=open('/root/pf.dat','rb'); m=mmap.mmap(f.fileno(),0,prot=mmap.PROT_READ); m.madvise(mmap.MADV_RANDOM); a=r.getrusage(r.RUSAGE_SELF); s=sum(m[i] for i in range(0,len(m),4096)); b=r.getrusage(r.RUSAGE_SELF); print('minor',b.ru_minflt-a.ru_minflt,'major',b.ru_majflt-a.ru_majflt)\"; grep -E '^(file|pgmajfault) ' /sys/fs/cgroup/memory.stat"
+    },
+    {
+     "desc": "Read the same file again: now it is already in the page cache",
+     "cmd": "python3 -c \"import mmap,resource as r; f=open('/root/pf.dat','rb'); m=mmap.mmap(f.fileno(),0,prot=mmap.PROT_READ); m.madvise(mmap.MADV_RANDOM); a=r.getrusage(r.RUSAGE_SELF); s=sum(m[i] for i in range(0,len(m),4096)); b=r.getrusage(r.RUSAGE_SELF); print('minor',b.ru_minflt-a.ru_minflt,'major',b.ru_majflt-a.ru_majflt)\""
+    }
+   ],
+   "watch": "Container / Page faults: a minor spike in step 1, a major spike in step 3, a small minor bump in step 4. Memory: anon in step 1, file in steps 3 and 4. Disk: the read in step 3.",
+   "focus": [
+    "Page faults (/s)",
+    "Memory (MB)",
+    "Disk (MB/s)"
+   ],
+   "expect": "Step 1: about 51,000 minor and 0 major (200 MB is 51,200 pages of 4 KB, and each one is faulted in the first time it is touched). Step 3: about 51,200 major and 1 minor, because every page had to be read from the disk. Step 4: about 3,200 minor and 0 major. The pages are cached now, and the kernel maps 16 neighbouring cached pages on each fault.",
+   "explain": "A page fault happens when a process touches a page that is not mapped for it yet. A minor fault is cheap: the page is already in memory (the page cache, or a fresh zeroed page for new anonymous memory) and the kernel only has to map it. A major fault is slow: the data must be read from the disk or from swap first, so the process waits. A steady major rate means the working set no longer fits in memory. The steps turn off two things that would hide the numbers: MADV_NOHUGEPAGE (with huge pages one fault covers 2 MB, so step 1 would show only a few hundred) and MADV_RANDOM (with readahead the kernel reads ahead, so step 3 would show 1 major fault and about 3,000 minor ones).",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/pf.dat"
+    }
+   ]
+  },
+  {
+   "id": "malloc-fail-vs-oom",
+   "title": "malloc failure versus OOM kill",
+   "category": "Memory",
+   "template": "mem",
+   "status": "verified",
+   "summary": "Compare asking for impossible memory with using too much real memory.",
+   "reproduces": "One process asks for more address space than its limit allows. Another really fills memory past the container limit.",
+   "problem": "'Out of memory' can mean two different things: the request is refused at once (MemoryError, nothing is killed), or the process is killed later when promised memory is really used (exit 137). The two have different fixes.",
+   "steps": [
+    {
+     "desc": "Ask for 600 MB with an address-space limit of 400 MB",
+     "where": "container",
+     "cmd": "(ulimit -v 400000; python3 -c \"bytearray(600<<20)\"; echo exit=$?)"
+    },
+    {
+     "desc": "Actually fill 320 MB",
+     "cmd": "python3 -c \"x=bytes([1])*(320<<20)\"; echo exit=$?"
+    }
+   ],
+   "watch": "Commands table: the Exit and output of each step.",
+   "focus": [],
+   "expect": "Step 1 fails at once with MemoryError (exit 1): malloc said no, nothing was killed. Step 2 is killed with exit 137 and oom_kill goes up.",
+   "explain": "A malloc failure is the process being told no (here by ulimit -v). An OOM kill happens later, when memory that was promised is really touched. Docker Desktop's VM uses vm.overcommit_memory=1, so a huge request alone is not refused.",
+   "cleanup": []
+  },
+  {
+   "id": "rss-vs-pss",
+   "title": "Summed RSS versus PSS",
+   "category": "Memory",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Share memory between processes after a fork and count it two ways.",
+   "reproduces": "A process forks four children that share 100 MB, and RSS and PSS are printed for each process.",
+   "problem": "Adding up the RSS of all processes gives about 500 MB, five times what is really used. This is why summed process memory can be larger than the machine's memory. PSS splits shared pages fairly and adds up correctly.",
+   "steps": [
+    {
+     "desc": "Fork 4 children that share 100 MB and print Rss and Pss",
+     "cmd": "python3 - <<'PY'\nimport os, time\nx = bytes([1]) * (100 << 20)\nkids = []\nfor _ in range(4):\n    p = os.fork()\n    if p == 0:\n        time.sleep(10); os._exit(0)\n    kids.append(p)\ntime.sleep(2)\nfor p in [os.getpid()] + kids:\n    r = dict(l.split(':', 1) for l in open(f'/proc/{p}/smaps_rollup').readlines()[1:])\n    print(p, 'Rss', r['Rss'].strip(), 'Pss', r['Pss'].strip())\nfor p in kids: os.waitpid(p, 0)\nPY"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "The five RSS values add up to about 500 MB, the PSS values to roughly 100 MB.",
+   "explain": "RSS counts every shared page in full for each process. PSS divides a shared page among the processes that map it, so the sum is the real memory used.",
+   "cleanup": []
+  },
+  {
+   "id": "dirty-throttle",
+   "title": "Dirty limit slows writers down",
+   "category": "Memory",
+   "template": "priv",
+   "status": "verified",
+   "summary": "A fast writer is put to sleep when too much unwritten data piles up.",
+   "reproduces": "4 GB is written as fast as possible while dirty and writeback memory is sampled every second.",
+   "problem": "A program that writes a lot suddenly slows down and sits in state D (waiting). Once too much unwritten data piles up the kernel puts the writer to sleep, so a fast write job can only go as fast as the disk takes the data.",
+   "steps": [
+    {
+     "desc": "Write 4 GB while sampling Dirty and Writeback every second",
+     "cmd": "sysctl vm.dirty_background_ratio vm.dirty_ratio\ndd if=/dev/zero of=/root/big bs=1M count=4000 status=progress 2>/tmp/dd.log &\nDD=$!\nwhile kill -0 $DD 2>/dev/null; do\n  echo \"$(date +%T) Dirty=$(awk '/^Dirty:/{print int($2/1024)}' /proc/meminfo)MB Writeback=$(awk '/^Writeback:/{print int($2/1024)}' /proc/meminfo)MB dd=[$(ps -o stat=,wchan:25= -p $DD)]\"\n  sleep 1\ndone\ntail -c 300 /tmp/dd.log | tr '\\r' '\\n' | tail -2"
+    }
+   ],
+   "watch": "VM: dirty & writeback, disk throughput, utilization, latency.",
+   "focus": [
+    "VM dirty & writeback (MB)",
+    "VM disk throughput (MB/s)",
+    "VM disk utilization (%)",
+    "VM disk latency (ms)"
+   ],
+   "expect": "dd is fast at first, then slows down. Dirty stops rising at the same moment. dd shows state D in balance_dirty_pages.",
+   "explain": "Once unwritten (dirty) data reaches the dirty limit the kernel puts the writer to sleep so it can only write as fast as the disk takes the data.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/big"
+    }
+   ],
+   "disk_gb": 6
+  },
+  {
+   "id": "slab-dentry",
+   "title": "Slab: negative dentry cache",
+   "category": "Memory",
+   "template": "priv",
+   "status": "verified",
+   "summary": "Grow a kernel cache that no process or file cache accounts for.",
+   "reproduces": "3 million lookups of names that do not exist are made, then the kernel's caches are examined.",
+   "problem": "Memory is used and no process or file cache accounts for it: free says it is gone but the process list does not add up. It is kernel slab memory (here negative dentries). A leak shows as memory that drop_caches cannot give back.",
+   "steps": [
+    {
+     "desc": "Look up 3 million names that do not exist",
+     "cmd": "grep -E '^(Slab|SReclaimable|SUnreclaim)' /proc/meminfo\npython3 -c \"\nimport os\nfor i in range(3000000):\n    try: os.stat(f'/tmp/nope-{i}')\n    except FileNotFoundError: pass\"\ngrep -E '^(Slab|SReclaimable|SUnreclaim)' /proc/meminfo"
+    },
+    {
+     "desc": "Show the biggest caches and the summed process RSS",
+     "cmd": "slabtop -o -s c | head -12; ps -eo rss= | awk '{s+=$1} END {print s/1024 \" MB (sum of RSS)\"}'"
+    },
+    {
+     "desc": "Drop the reclaimable slab (VM-wide)",
+     "cmd": "sh -c 'echo 2 > /proc/sys/vm/drop_caches'; grep -E '^(Slab|SReclaimable|SUnreclaim)' /proc/meminfo"
+    }
+   ],
+   "watch": "VM: VM memory. The Slab numbers are in the step output.",
+   "focus": [
+    "VM memory (MB)"
+   ],
+   "expect": "SReclaimable increases by a lot. The summed process RSS does not change. drop_caches brings SReclaimable back down.",
+   "explain": "Every failed lookup leaves a negative dentry in a kernel slab cache. It is real memory, but it belongs to neither a process nor to the page cache. This kind is reclaimable; a leak shows up as SUnreclaim that stays after drop_caches.",
+   "cleanup": [],
+   "vm_wide": true
+  },
+  {
+   "id": "cpu-throttling",
+   "title": "CPU throttling",
+   "category": "CPU",
+   "template": "cpu1",
+   "status": "verified",
+   "summary": "Run four busy loops under a 1 core limit.",
+   "reproduces": "Four busy loops run in a container limited to 1 CPU.",
+   "problem": "The container never gets more than one core although the work wants four, and its threads are paused in every period. Latency goes up while the machine itself looks idle.",
+   "steps": [
+    {
+     "desc": "Four loops for 20 s, then read cpu.stat",
+     "cmd": "for i in 1 2 3 4; do timeout 20 sh -c 'while :; do :; done' & done; wait; cat /sys/fs/cgroup/cpu.stat",
+     "runs_for": 20
+    }
+   ],
+   "watch": "Container: CPU usage (cores), Stalled by CPU limit, CPU stall.",
+   "focus": [
+    "CPU usage (cores)",
+    "Stalled by CPU limit (ms/s)",
+    "CPU stall (PSI, ms/s)"
+   ],
+   "expect": "CPU usage sits at 1 core although four loops run. nr_throttled and throttled_usec climb.",
+   "explain": "--cpus=1 is a quota of 100 ms of CPU time per 100 ms period. Four loops want about 4 cores, so the quota is used up early in every period and all threads are paused until the next one.",
+   "cleanup": []
+  },
+  {
+   "id": "context-switching",
+   "title": "Context switches under a CPU limit",
+   "category": "CPU",
+   "template": "cpu2",
+   "status": "verified",
+   "summary": "Compare 2 and 32 workers that do nothing but switch.",
+   "reproduces": "2 workers and then 32 workers that do nothing but switch run in a container limited to 2 CPUs.",
+   "problem": "Many threads can spend the CPU quota on switching instead of working. System CPU time and context switches rise and the container is throttled.",
+   "steps": [
+    {
+     "desc": "2 switching workers for 20 s",
+     "cmd": "stress-ng --switch 2 -t 20s --metrics-brief",
+     "runs_for": 20
+    },
+    {
+     "desc": "32 switching workers for 20 s",
+     "cmd": "stress-ng --switch 32 -t 20s --metrics-brief",
+     "runs_for": 20
+    }
+   ],
+   "watch": "Container: CPU usage, Stalled by CPU limit. VM: interrupts & context switches, VM CPU (sy).",
+   "focus": [
+    "CPU usage (cores)",
+    "Stalled by CPU limit (ms/s)",
+    "VM interrupts & context switches (/s)",
+    "VM CPU (%)"
+   ],
+   "expect": "With 32 workers the switch rate (bogo ops/s) is about 6 times higher than with 2 (about 530,000 against 84,000 here), and the container's sys time grows. Both stay inside the 2 CPU limit. In the graphs: the VM's ctxt/s and CPU sys rise.",
+   "explain": "Each switch costs kernel time (sy). With many workers on a 2 core quota the container spends the quota on switching and is throttled.",
+   "cleanup": []
+  },
+  {
+   "id": "threads-vs-limit",
+   "title": "More threads than the CPU limit",
+   "category": "CPU",
+   "template": "cpu2",
+   "status": "verified",
+   "summary": "Run 2 and 32 CPU workers on a 2 core limit.",
+   "reproduces": "2 and then 32 CPU workers run under a 2 CPU limit.",
+   "problem": "More threads do not mean more speed. The limit is on total CPU time, so total work per second stays flat or drops, and every thread waits longer for its turn.",
+   "steps": [
+    {
+     "desc": "2 CPU workers for 20 s",
+     "cmd": "stress-ng --cpu 2 -t 20s --metrics-brief",
+     "runs_for": 20
+    },
+    {
+     "desc": "32 CPU workers for 20 s",
+     "cmd": "stress-ng --cpu 32 -t 20s --metrics-brief",
+     "runs_for": 20
+    }
+   ],
+   "watch": "Container: CPU usage, Stalled by CPU limit, CPU stall.",
+   "focus": [
+    "CPU usage (cores)",
+    "Stalled by CPU limit (ms/s)",
+    "CPU stall (PSI, ms/s)"
+   ],
+   "expect": "Both runs use 2 cores in total (usr time is about 40 s over 20 s). With 32 workers each worker gets less, so the total work per second drops (about 470 against 830 bogo ops/s here) and throttled time and CPU pressure climb in the graphs.",
+   "explain": "The limit caps total CPU time, not the thread count. Extra threads only make everything wait for the next quota period, and each thread gets a smaller share.",
+   "cleanup": []
+  },
+  {
+   "id": "hot-thread",
+   "title": "One thread at 100 percent",
+   "category": "CPU",
+   "template": "priv",
+   "status": "verified",
+   "summary": "Find the single busy thread in a process with five threads.",
+   "reproduces": "A process has five threads: four idle ones and one that runs a busy loop.",
+   "problem": "The CPU average of the machine looks fine, yet one thread is at 100 percent and the program is slow. A single saturated thread cannot be spread over more cores. You find it by looking overall, then per core, then per thread.",
+   "steps": [
+    {
+     "desc": "Start a Python process with 4 idle threads and 1 busy-worker thread",
+     "cmd": "cat > /root/hot_thread.py <<'PY'\nimport threading, time, ctypes, os\nlibc = ctypes.CDLL(\"libc.so.6\")\ndef name(n): libc.prctl(15, n.encode(), 0, 0, 0)   # 15 = PR_SET_NAME, shown by top -H\ndef idle(n):\n    name(n)\n    while True: time.sleep(1)\ndef busy():\n    name(\"busy-worker\")\n    x = 0\n    while True: x += 1\nfor i in range(4):\n    threading.Thread(target=idle, args=(f\"idle-{i}\",), daemon=True).start()\nthreading.Thread(target=busy, daemon=True).start()\nprint(\"PID\", os.getpid(), flush=True)\ntime.sleep(600)\nPY\nnohup python3 /root/hot_thread.py > /tmp/hot.log 2>&1 &\nsleep 1; cat /tmp/hot.log",
+     "runs_for": 600,
+     "background": true
+    },
+    {
+     "desc": "Narrow it down: overall, per core, per thread",
+     "cmd": "PID=$(pgrep -f hot_thread.py | head -1); echo PID=$PID\ntop -b -n 1 | head -5\nmpstat -P ALL 1 3\ntop -H -b -n 1 -p $PID | head -15\nps -L -o tid,pcpu,comm -p $PID"
+    }
+   ],
+   "watch": "Container: CPU usage. VM: VM CPU (us).",
+   "focus": [
+    "CPU usage (cores)",
+    "VM CPU (%)"
+   ],
+   "expect": "The whole process uses about one core. Only the busy-worker thread shows 100 percent in top -H.",
+   "explain": "An average over all cores hides one saturated thread. Look from overall to per core to per thread to find the code that cannot be spread over more cores.",
+   "cleanup": [
+    {
+     "cmd": "pkill -f hot_thread.py"
+    }
+   ]
+  },
+  {
+   "id": "inode-exhaustion",
+   "title": "Out of inodes with free space left",
+   "category": "Disk and file systems",
+   "template": "inode",
+   "status": "verified",
+   "summary": "Create empty files until the file system refuses.",
+   "reproduces": "Empty files are created in a small file system that has only about 1000 inodes, until it refuses. Then df -h and df -i are compared.",
+   "problem": "Writing fails with 'No space left on device' while df -h shows plenty of free space. The file system has run out of inodes, the entries every file needs. It happens with millions of tiny files such as caches, session files or mail queues.",
+   "steps": [
+    {
+     "desc": "Create files until touch fails, then compare df -h and df -i",
+     "cmd": "cd /mnt/inode; i=0; while touch f$i 2>/dev/null; do i=$((i+1)); done; echo created=$i; df -h .; df -i ."
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "About 1000 files are created. df -h still shows plenty of space, df -i shows IUse% 100%.",
+   "explain": "A file system has a fixed number of inodes. Each file needs one, however small. When they are used up new files fail with 'No space left on device' even though blocks are free.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /mnt/inode/f*"
+    }
+   ]
+  },
+  {
+   "id": "deleted-open-file",
+   "title": "Deleted file still holds disk space",
+   "category": "Disk and file systems",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Delete a big file while a process keeps it open.",
+   "reproduces": "A 300 MB file is deleted while a process still has it open.",
+   "problem": "You delete a big file to free disk space but df does not change, and du cannot find where the space went. The space is released only when the process that holds the file open closes it.",
+   "steps": [
+    {
+     "desc": "Write 300 MB, open it, delete it, check df",
+     "cmd": "dd if=/dev/zero of=/root/log bs=1M count=300 2>/dev/null\npython3 -c \"import time; f=open('/root/log'); time.sleep(30)\" &\np=$!\nsleep 1\ndf -m /\nrm /root/log\nls -l /proc/$p/fd\ndf -m /\nwait $p\ndf -m /",
+     "runs_for": 30
+    }
+   ],
+   "watch": "Step output (df before, after rm, and after the process ends).",
+   "focus": [],
+   "expect": "ls shows (deleted). df does not drop after rm, and drops only when the process ends.",
+   "explain": "The disk blocks are freed when the last reference to the file goes away, not when its name is removed. du cannot see the file any more, but df still counts it.",
+   "cleanup": [
+    {
+     "cmd": "rm -f /root/log"
+    }
+   ]
+  },
+  {
+   "id": "lvm-extend-df",
+   "title": "lvextend, but df does not change",
+   "category": "Disk and file systems",
+   "template": "priv",
+   "status": "verified",
+   "summary": "Grow an LVM volume and see that the file system still has to be grown.",
+   "reproduces": "A logical volume is extended by 600 MB and the file system on it is checked before and after it is grown.",
+   "problem": "After lvextend the volume is bigger but df still shows the old size, so it looks as if the extension failed. The file system is a separate layer and has to be grown as well (xfs_growfs).",
+   "steps": [
+    {
+     "desc": "Create two fake disks, a volume group and a 400 MB XFS volume",
+     "cmd": "mkdir -p /lab && cd /lab\ntruncate -s 1G d1.img; truncate -s 1G d2.img\nL1=$(losetup -f --show d1.img); L2=$(losetup -f --show d2.img); echo $L1 $L2\necho \"L1=$L1 L2=$L2\" > /lab/loops.env\npvcreate $L1 $L2\nvgcreate labvg $L1 $L2\nlvcreate -L 400M -n data labvg\nvgscan --mknodes\nmkfs.xfs /dev/labvg/data\nmkdir -p /mnt/lvlab && mount /dev/labvg/data /mnt/lvlab\ndf -h /mnt/lvlab"
+    },
+    {
+     "desc": "Extend the logical volume by 600 MB",
+     "cmd": "lvextend -L +600M /dev/labvg/data; lvs labvg; df -h /mnt/lvlab"
+    },
+    {
+     "desc": "Grow the XFS file system",
+     "cmd": "xfs_growfs /mnt/lvlab; df -h /mnt/lvlab"
+    }
+   ],
+   "watch": "VM: VM disk throughput (small).",
+   "focus": [
+    "VM disk throughput (MB/s)"
+   ],
+   "expect": "After lvextend lvs shows 1000 MB but df still shows about 340 MB (a 400 MB XFS shows less because of its log). After xfs_growfs df shows about 940 MB.",
+   "explain": "LVM and the file system are separate layers. lvextend grows the block device, the file system on it must be grown too (xfs_growfs, resize2fs, or lvextend -r).",
+   "cleanup": [
+    {
+     "cmd": "umount /mnt/lvlab; lvremove -y labvg/data; vgremove -y labvg; . /lab/loops.env; pvremove $L1 $L2; losetup -d $L1 $L2; rm -f /lab/d1.img /lab/d2.img /lab/loops.env"
+    }
+   ]
+  },
+  {
+   "id": "ext4-reserved-blocks",
+   "title": "ext4 reserved blocks",
+   "category": "Disk and file systems",
+   "template": "priv",
+   "status": "verified",
+   "summary": "A disk that is full for users but not for root.",
+   "reproduces": "A 1 GB ext4 file system is filled by a normal user.",
+   "problem": "A user gets 'No space left on device' while about 5 percent of the disk is unused, and root can still write. ext4 keeps that part for root. On data-only disks the reservation can be reduced.",
+   "steps": [
+    {
+     "desc": "Make a 1 GB ext4 file system and look at the reserved block count",
+     "cmd": "mkdir -p /lab && cd /lab && truncate -s 1G e4.img\nE=$(losetup -f --show e4.img); echo \"E=$E\" > /lab/e4.env\nmkfs.ext4 -q $E\ntune2fs -l $E | grep -i 'reserved block count'\nmkdir -p /mnt/e4 && mount $E /mnt/e4\nid u1 >/dev/null 2>&1 || useradd -m -s /bin/bash u1\nchown u1 /mnt/e4\ndf -h /mnt/e4"
+    },
+    {
+     "desc": "Fill it as a normal user, then try as root",
+     "cmd": "su u1 -c 'dd if=/dev/zero of=/mnt/e4/fill bs=1M'; df -h /mnt/e4; dd if=/dev/zero of=/mnt/e4/rootfile bs=1M count=10; echo root-write-exit=$?"
+    },
+    {
+     "desc": "Lower the reservation to 1 percent",
+     "cmd": ". /lab/e4.env; tune2fs -m 1 $E; df -h /mnt/e4"
+    }
+   ],
+   "watch": "Step output (df).",
+   "focus": [],
+   "expect": "The dd stops with No space left while about 5 percent (about 50 MB) of the disk is still unused. A root write still works. After tune2fs -m 1 about 32 MB becomes available.",
+   "explain": "ext4 keeps 5 percent of blocks for root by default so system services can still write when the disk is full. Data-only disks can reduce it with tune2fs -m without losing data.",
+   "cleanup": [
+    {
+     "cmd": "umount /mnt/e4; . /lab/e4.env; losetup -d $E; rm -f /lab/e4.img /lab/e4.env"
+    }
+   ]
+  },
+  {
+   "id": "fstab-device-names",
+   "title": "fstab by device name versus UUID",
+   "category": "Disk and file systems",
+   "template": "priv",
+   "status": "verified",
+   "summary": "Swap the order in which two disks appear and see which one a name mounts.",
+   "reproduces": "Two disks show up in the opposite order, like after a reboot, and one test fstab line uses a device name while the other uses a UUID.",
+   "problem": "After a reboot the wrong disk is mounted on a path, so data can end up in the wrong place. Names like /dev/sdb are not stable. UUID entries follow the disk.",
+   "steps": [
+    {
+     "desc": "Create two labelled disks and a test fstab",
+     "cmd": "mkdir -p /lab && cd /lab && truncate -s 200M a.img b.img\nmkfs.ext4 -q -L DISK_A a.img && mkfs.ext4 -q -L DISK_B b.img\nfor d in a b; do mkdir -p /mnt/t && mount $d.img /mnt/t && echo \"I am disk $d\" | tee /mnt/t/whoami && umount /mnt/t; done\nA=$(losetup -f --show a.img); B=$(losetup -f --show b.img); echo \"a=$A b=$B\"\necho \"A=$A B=$B\" > /lab/fstab.env\nblkid $A $B\necho \"$A /mnt/byname ext4 defaults,nofail 0 0\" > fstab.test\necho \"UUID=$(blkid -s UUID -o value $A) /mnt/byuuid ext4 defaults,nofail 0 0\" >> fstab.test\ncat fstab.test; mkdir -p /mnt/byname /mnt/byuuid"
+    },
+    {
+     "desc": "Attach them again in the opposite order, like a reboot",
+     "cmd": "cd /lab; . /lab/fstab.env; losetup -d $A $B; B2=$(losetup -f --show b.img); A2=$(losetup -f --show a.img); echo \"now a=$A2 b=$B2\"; echo \"A2=$A2 B2=$B2\" > /lab/fstab2.env"
+    },
+    {
+     "desc": "Mount both lines of the test fstab",
+     "cmd": "cd /lab; mount -T fstab.test /mnt/byname && cat /mnt/byname/whoami; mount -T fstab.test /mnt/byuuid && cat /mnt/byuuid/whoami; findmnt --verify --tab-file fstab.test"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "The name line mounts the wrong disk (I am disk b). The UUID line still mounts disk a.",
+   "explain": "Device names like /dev/sdb are handed out in discovery order and can change after a reboot. UUIDs are stored in the file system, so they follow the disk. nofail does not prevent mounting the wrong disk.",
+   "cleanup": [
+    {
+     "cmd": "umount /mnt/byname /mnt/byuuid; . /lab/fstab2.env; losetup -d $A2 $B2; rm -f /lab/a.img /lab/b.img /lab/fstab.test /lab/fstab.env /lab/fstab2.env"
+    }
+   ]
+  },
+  {
+   "id": "io-culprit",
+   "title": "Find the process that is hammering the disk",
+   "category": "Disk and file systems",
+   "template": "priv",
+   "status": "verified",
+   "summary": "A CPU hog and a disk hog run together. The top CPU process is not the I/O culprit.",
+   "reproduces": "A CPU hog and several disk writers run at the same time.",
+   "problem": "The system is slow and top shows the CPU hog first, but the real cause is the processes that write to the disk. Check memory first, then how busy the disk is, then who is writing.",
+   "steps": [
+    {
+     "desc": "Start the load: 4 direct writers and 1 CPU hog for 60 s",
+     "cmd": "cd /root; nohup stress-ng --hdd 4 --hdd-opts direct --hdd-bytes 512M --timeout 60s > /tmp/s1.log 2>&1 & nohup stress-ng --cpu 1 --timeout 60s > /tmp/s2.log 2>&1 & sleep 1; echo started",
+     "runs_for": 60,
+     "background": true
+    },
+    {
+     "desc": "Look for the culprit",
+     "cmd": "vmstat 1 5; iostat -x 1 3; top -b -n 2 -d 1 | tail -12; pidstat -d 1 3"
+    },
+    {
+     "desc": "Try iotop (this often fails inside a container)",
+     "cmd": "iotop -o -b -n 3"
+    }
+   ],
+   "watch": "VM: VM CPU (wa), disk throughput, utilization, latency, run queue (b).",
+   "focus": [
+    "VM CPU (%)",
+    "VM disk throughput (MB/s)",
+    "VM disk utilization (%)",
+    "VM disk latency (ms)",
+    "VM run queue (processes)"
+   ],
+   "expect": "wa and disk utilization are high, swap in/out is 0. top ranks the CPU hog first, but pidstat -d shows the stress-ng hdd workers writing.",
+   "explain": "Check memory first (si/so), then how busy the disk is (iostat), then who writes (pidstat -d, or iotop). iotop needs a kernel permission that containers usually lack; pidstat -d reads the same numbers from /proc.",
+   "cleanup": [
+    {
+     "cmd": "pkill stress-ng; rm -rf /root/tmp-stress-ng-*"
+    }
+   ]
+  },
+  {
+   "id": "refused-vs-timeout",
+   "title": "Connection refused versus timeout",
+   "category": "Network",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Two ways a TCP connection fails.",
+   "reproduces": "A connection is tried to a port where nothing listens and to an address that never answers.",
+   "problem": "Both look like 'cannot connect' but they mean different things. Refused is an immediate answer from a live host that has no listener. A timeout means the packets vanish: a firewall, a wrong address or a routing problem.",
+   "steps": [
+    {
+     "desc": "Connect to a port where nothing listens",
+     "cmd": "python3 -c \"import socket; socket.create_connection(('127.0.0.1',9),3)\"; echo exit=$?"
+    },
+    {
+     "desc": "Connect to an address that never answers",
+     "cmd": "time python3 -c \"import socket; socket.create_connection(('192.0.2.1',80),3)\"; echo exit=$?"
+    }
+   ],
+   "watch": "Commands table: the Duration of each step.",
+   "focus": [],
+   "expect": "The first fails at once with Connection refused. The second fails after about 3 seconds with timed out.",
+   "explain": "A host that is up answers a SYN to a closed port with a reset: refused, immediately. A packet to nowhere (or dropped by a firewall) gets no answer at all, so the client waits until its own timeout.",
+   "cleanup": []
+  },
+  {
+   "id": "dns-four-states",
+   "title": "Four DNS outcomes",
+   "category": "Network",
+   "template": "priv",
+   "status": "verified",
+   "summary": "NOERROR, NXDOMAIN, SERVFAIL and a timeout, all with dig.",
+   "reproduces": "dig is run for a name that exists, one that does not, a domain with a broken DNSSEC signature, and a server that does not answer.",
+   "problem": "'DNS is broken' can be four different problems. NOERROR is fine, NXDOMAIN means the name does not exist, SERVFAIL means the resolver could not give a trustworthy answer, and no answer at all points to a blocked port 53.",
+   "steps": [
+    {
+     "desc": "A name that exists and one that does not",
+     "cmd": "dig example.com +noall +comments +answer; dig no-such-name-12345.example.com +noall +comments"
+    },
+    {
+     "desc": "A domain with a broken signature, with and without validation",
+     "cmd": "dig dnssec-failed.org @8.8.8.8 +noall +comments; dig dnssec-failed.org @8.8.8.8 +cd +noall +comments"
+    },
+    {
+     "desc": "Ask an address that does not answer",
+     "cmd": "dig example.com @192.0.2.1 +time=2 +tries=1"
+    }
+   ],
+   "watch": "Step output (the status field).",
+   "focus": [],
+   "expect": "NOERROR, NXDOMAIN, SERVFAIL (with validation) then NOERROR (+cd), and a timeout.",
+   "explain": "NXDOMAIN means the name does not exist. SERVFAIL means the resolver could not give a trustworthy answer, here because DNSSEC validation failed. +cd turns validation off. No answer at all looks like a blocked port 53. (dig +trace is left out: Docker Desktop's DNS proxy does not answer root NS queries, so a trace cannot run from inside a container here.)",
+   "cleanup": []
+  },
+  {
+   "id": "cert-expired",
+   "title": "Expired certificate",
+   "category": "Network",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Open a site whose certificate has expired.",
+   "reproduces": "A request is sent to a site whose certificate has expired.",
+   "problem": "An HTTPS call fails with 'certificate has expired' although the server and the chain are fine. This is the usual reason a working service suddenly refuses connections on a certain date.",
+   "steps": [
+    {
+     "desc": "Fetch https://expired.badssl.com",
+     "cmd": "python3 -c \"import urllib.request as u; u.urlopen('https://expired.badssl.com')\" 2>&1 | tail -3"
+    }
+   ],
+   "watch": "Step output. Needs internet access.",
+   "focus": [],
+   "expect": "The error says certificate has expired.",
+   "explain": "The client checks the validity dates in the certificate against its clock. The chain can be perfect and the connection still refused.",
+   "cleanup": []
+  },
+  {
+   "id": "cert-incomplete-chain",
+   "title": "Missing intermediate certificate",
+   "category": "Network",
+   "template": "nolimit",
+   "status": "verified",
+   "summary": "Open a site that does not send its intermediate certificate.",
+   "reproduces": "A request is sent to a site that does not send its intermediate certificate.",
+   "problem": "The site opens in a browser but curl or a Python client fails with 'unable to get local issuer certificate'. The server's certificate chain is incomplete and only clients that fetch the missing part can cope.",
+   "steps": [
+    {
+     "desc": "Fetch https://incomplete-chain.badssl.com",
+     "cmd": "python3 -c \"import urllib.request as u; u.urlopen('https://incomplete-chain.badssl.com')\" 2>&1 | tail -3"
+    }
+   ],
+   "watch": "Step output. Needs internet access.",
+   "focus": [],
+   "expect": "The error says unable to get local issuer certificate.",
+   "explain": "The server must send the intermediate certificates. Browsers can often fetch a missing one, but plain clients such as Python or curl cannot.",
+   "cleanup": []
+  },
+  {
+   "id": "pod-pending-requests",
+   "title": "Pod stays Pending: requests too big",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "verified",
+   "summary": "Ask for 100 CPUs on a one-node cluster.",
+   "reproduces": "A pod that requests 100 CPUs is created on a cluster with one node.",
+   "problem": "The pod stays Pending for good on an idle cluster, with the event 'Insufficient cpu'. The scheduler counts requests as reservations, not as use.",
+   "steps": [
+    {
+     "desc": "Create a pod that requests 100 CPUs",
+     "cmd": "kubectl run big --image=nginx --overrides='{\"spec\":{\"containers\":[{\"name\":\"big\",\"image\":\"nginx\",\"resources\":{\"requests\":{\"cpu\":\"100\"}}}]}}'",
+     "where": "host"
+    },
+    {
+     "desc": "See why it is Pending",
+     "cmd": "sleep 3; kubectl get pod big; kubectl describe pod big | tail -8",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output. The graphs are only a side view here.",
+   "focus": [],
+   "expect": "The pod stays Pending. The event says 0/1 nodes are available: Insufficient cpu.",
+   "explain": "The scheduler places a pod only where the sum of requests fits. Requests are reservations, not usage, so a pod can stay Pending on an idle cluster.",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pod big --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
+   "id": "fsgroup-ids",
+   "title": "fsGroup and the four IDs",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "verified",
+   "summary": "See where runAsUser, runAsGroup, fsGroup and supplementalGroups show up.",
+   "reproduces": "A pod sets runAsUser, runAsGroup, fsGroup and supplementalGroups, and the IDs and the file ownership are inspected.",
+   "problem": "Permission denied on a mounted volume is often a mismatch between the user and groups of the process and the owner of the files. This shows which setting changes which ID.",
+   "steps": [
+    {
+     "desc": "Create the pod",
+     "cmd": "cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Pod\nmetadata: {name: ids}\nspec:\n  securityContext: {runAsUser: 1000, runAsGroup: 3000, fsGroup: 2000, supplementalGroups: [4000]}\n  containers:\n  - {name: c, image: busybox, command: [sleep, \"3600\"], volumeMounts: [{name: data, mountPath: /data}]}\n  volumes: [{name: data, emptyDir: {}}]\nEOF\nkubectl wait --for=condition=Ready pod/ids",
+     "where": "host"
+    },
+    {
+     "desc": "Look at the IDs and the files",
+     "cmd": "kubectl exec ids -- id; kubectl exec ids -- ls -ld /data; kubectl exec ids -- sh -c 'touch /data/f && ls -ln /data/f'; kubectl exec ids -- touch /etc/x",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "id shows uid 1000, gid 3000 and groups 2000, 3000 and 4000. /data belongs to group 2000 with the setgid bit (s). The new file gets group 2000. Writing to /etc fails.",
+   "explain": "fsGroup changes the group of mounted volumes and adds the group to the process. The setgid bit makes new files inherit the folder's group. It does not make the image's own paths writable.",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pod ids --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
+   "id": "run-as-non-root",
+   "title": "runAsNonRoot: the pod does not start",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "verified",
+   "summary": "An image that wants to run as root is refused.",
+   "reproduces": "A pod with runAsNonRoot is started once with an image that runs as root and once with one that does not.",
+   "problem": "After a security setting is added the pod never starts and shows CreateContainerConfigError. The image's default user is root, so the kubelet refuses it.",
+   "steps": [
+    {
+     "desc": "Try nginx, which runs as root",
+     "cmd": "kubectl run nr --image=nginx --overrides='{\"spec\":{\"securityContext\":{\"runAsNonRoot\":true}}}'\nfor i in $(seq 1 60); do R=$(kubectl get pod nr -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}' 2>/dev/null); [ \"$R\" = CreateContainerConfigError ] && break; sleep 2; done\nkubectl get pod nr; kubectl describe pod nr | grep -i 'container has runAsNonRoot'",
+     "where": "host"
+    },
+    {
+     "desc": "Try nginx-unprivileged",
+     "cmd": "kubectl delete pod nr --ignore-not-found; kubectl run nr2 --image=nginxinc/nginx-unprivileged --overrides='{\"spec\":{\"securityContext\":{\"runAsNonRoot\":true}}}'\nkubectl wait --for=condition=Ready pod/nr2 --timeout=180s; kubectl get pod nr2",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "nr ends in CreateContainerConfigError (container has runAsNonRoot and image will run as root). nr2 runs.",
+   "explain": "runAsNonRoot makes the kubelet check the image's user. nginx defaults to root, nginx-unprivileged uses a non-root user and port 8080.",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pod nr nr2 --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
+   "id": "read-only-rootfs",
+   "title": "readOnlyRootFilesystem and CrashLoopBackOff",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "verified",
+   "summary": "A web server that needs to write to /tmp is started on a read-only root.",
+   "reproduces": "A web server that writes to /tmp is started with a read-only root file system.",
+   "problem": "After the pod is hardened it ends up in CrashLoopBackOff with 'Read-only file system' in its log. The application wants to write somewhere the pod spec no longer allows.",
+   "steps": [
+    {
+     "desc": "Start the pod and read its log",
+     "cmd": "cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Pod\nmetadata: {name: ro}\nspec:\n  containers:\n  - name: web\n    image: nginxinc/nginx-unprivileged\n    securityContext: {readOnlyRootFilesystem: true}\nEOF\nsleep 12; kubectl get pod ro; kubectl logs ro",
+     "where": "host"
+    },
+    {
+     "desc": "Fix it with an emptyDir at /tmp",
+     "cmd": "kubectl delete pod ro --ignore-not-found\ncat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Pod\nmetadata: {name: ro}\nspec:\n  containers:\n  - name: web\n    image: nginxinc/nginx-unprivileged\n    securityContext: {readOnlyRootFilesystem: true}\n    volumeMounts: [{name: tmp, mountPath: /tmp}]\n  volumes: [{name: tmp, emptyDir: {}}]\nEOF\nsleep 12; kubectl get pod ro; kubectl logs ro | tail -3",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "The first pod goes to Error and CrashLoopBackOff with Read-only file system in the log. With /tmp mounted as an emptyDir it runs.",
+   "explain": "The root file system is mounted read-only by the pod spec, not by a disk error. Read the log for the path, then give only that path a writable volume.",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pod ro --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
+   "id": "pv-released",
+   "title": "PV Released and shrinking a PVC",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "verified",
+   "summary": "Follow a Retain volume from Bound to Released and try to shrink a claim.",
+   "reproduces": "A volume with the Retain policy goes from Bound to Released when its claim is deleted. A new claim tries to use it, and then a claim is shrunk.",
+   "problem": "A new claim stays Pending although a volume with free space exists, because the old claim's name is still on it. A claim can only grow, never shrink.",
+   "steps": [
+    {
+     "desc": "Create the PV and claim-a, delete the claim",
+     "cmd": "cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: PersistentVolume\nmetadata: {name: pv-lab}\nspec:\n  capacity: {storage: 1Gi}\n  accessModes: [ReadWriteOnce]\n  persistentVolumeReclaimPolicy: Retain\n  storageClassName: manual\n  hostPath: {path: /tmp/pv-lab}\n---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: claim-a}\nspec: {storageClassName: manual, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}\nEOF\nsleep 3; kubectl get pv pv-lab\nkubectl delete pvc claim-a && kubectl get pv pv-lab",
+     "where": "host"
+    },
+    {
+     "desc": "A new claim cannot take a Released volume",
+     "cmd": "sed 's/claim-a/claim-b/' <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: claim-a}\nspec: {storageClassName: manual, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}\nEOF\nsleep 2; kubectl get pvc claim-b\nkubectl get pv pv-lab -o jsonpath='{.spec.claimRef.name}{\"\\n\"}'",
+     "where": "host"
+    },
+    {
+     "desc": "Clear claimRef, then try to shrink the claim",
+     "cmd": "kubectl patch pv pv-lab -p '{\"spec\":{\"claimRef\":null}}'\nkubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/claim-b --timeout=60s\nkubectl get pv pv-lab; kubectl get pvc claim-b\nkubectl patch pvc claim-b -p '{\"spec\":{\"resources\":{\"requests\":{\"storage\":\"500Mi\"}}}}'",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "Bound, then Released after the claim is deleted. claim-b stays Pending because the PV still names claim-a. After claimRef is cleared it binds. Shrinking is rejected.",
+   "explain": "Retain keeps the data and the old claim's name on the PV, so a human has to release it. A PVC can only grow, never shrink.",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pvc claim-b --ignore-not-found; kubectl delete pv pv-lab --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
+   "id": "bind-vs-named-volume",
+   "title": "bind mount versus named volume",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "host-docker",
+   "status": "verified",
+   "summary": "A bind mount hides the image's files, an empty named volume copies them in once.",
+   "reproduces": "The same folder is mounted once as an empty bind mount and once as an empty named volume.",
+   "problem": "A container that works fine suddenly shows an empty folder after a mount is added: the mount hides the image's own files. Only an empty named volume gets the image's files copied in.",
+   "steps": [
+    {
+     "desc": "Original files, and an empty bind mount",
+     "cmd": "docker run --rm --label memlab=1 nginx ls /usr/share/nginx/html\nD=$(mktemp -d); docker run --rm --label memlab=1 -v \"$D\":/usr/share/nginx/html nginx ls -la /usr/share/nginx/html; rmdir \"$D\"",
+     "where": "host"
+    },
+    {
+     "desc": "An empty named volume",
+     "cmd": "docker volume create --label memlab=1 {name}--webvol; docker run --rm --label memlab=1 -v {name}--webvol:/usr/share/nginx/html nginx ls /usr/share/nginx/html; docker run --rm --label memlab=1 -v {name}--webvol:/data busybox ls /data",
+     "where": "host"
+    },
+    {
+     "desc": "Put a file in the volume and mount it again",
+     "cmd": "docker run --rm --label memlab=1 -v {name}--webvol:/data busybox sh -c 'echo mine > /data/index.html'; docker run --rm --label memlab=1 -v {name}--webvol:/usr/share/nginx/html nginx cat /usr/share/nginx/html/index.html",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "The bind mount is empty. The new named volume is filled with the image's files. After that the volume's own content (mine) wins.",
+   "explain": "A mount always hides what was underneath. Docker adds one extra step for an empty named volume: it copies the image's files in. Kubernetes volumes do not do that copy.",
+   "cleanup": []
+  },
+  {
+   "id": "rabbitmq-alarms",
+   "title": "RabbitMQ: ports and memory alarm",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "host-docker",
+   "status": "verified",
+   "summary": "Trigger a memory alarm and see publishers get blocked.",
+   "reproduces": "A RabbitMQ node is given a tiny memory limit, then a publisher sends for 15 seconds.",
+   "problem": "Publishers hang and no messages go out although the broker is up. A memory or disk alarm makes RabbitMQ block publishers until consumers drain the queue.",
+   "steps": [
+    {
+     "desc": "Start RabbitMQ and list its ports",
+     "cmd": "docker pull -q pivotalrabbitmq/perf-test >/dev/null; docker network create --label memlab=1 {name}--net; docker run -d --name {name}--rmq --label memlab=1 --network {name}--net -e RABBITMQ_DEFAULT_USER=lab -e RABBITMQ_DEFAULT_PASS=lab -p 5672:5672 -p 15672:15672 rabbitmq:3-management; sleep 25; docker exec {name}--rmq rabbitmq-diagnostics listeners; nc -zv localhost 5672; nc -zv localhost 15672",
+     "where": "host"
+    },
+    {
+     "desc": "Set a tiny memory watermark to raise the alarm",
+     "cmd": "docker exec {name}--rmq rabbitmqctl set_vm_memory_high_watermark absolute 50MB; sleep 3; docker exec {name}--rmq rabbitmq-diagnostics alarms",
+     "where": "host"
+    },
+    {
+     "desc": "Publish for 15 s and look at the connection state",
+     "cmd": "docker run --rm --label memlab=1 --network {name}--net pivotalrabbitmq/perf-test --uri amqp://lab:lab@{name}--rmq -x 1 -y 0 -z 15 > /dev/null 2>&1 & sleep 8; docker exec {name}--rmq rabbitmqctl list_connections name state; wait",
+     "runs_for": 15,
+     "where": "host"
+    },
+    {
+     "desc": "Put the watermark back",
+     "cmd": "docker exec {name}--rmq rabbitmqctl set_vm_memory_high_watermark 0.4; sleep 3; docker exec {name}--rmq rabbitmq-diagnostics alarms",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "5672 is AMQP, 15672 is the management UI. After the watermark change a memory alarm is listed, and the publisher's connection is blocking or blocked. After the reset the alarm is gone.",
+   "explain": "When memory or disk reaches its limit a RabbitMQ node protects itself by blocking connections that publish. Consumers can still drain the queue, which clears the alarm.",
+   "cleanup": []
+  },
+  {
+   "id": "consul-health",
+   "title": "Consul: DNS and health checks",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "host-docker",
+   "status": "verified",
+   "summary": "A service with a failing check disappears from DNS.",
+   "reproduces": "Two services are registered in Consul and one of them fails its health check.",
+   "problem": "A service that is running disappears from DNS, or the answer is empty, because its health check fails. Asking on the wrong port just times out.",
+   "steps": [
+    {
+     "desc": "Start Consul, register two services, query DNS",
+     "cmd": "docker run -d --name {name}--consul --label memlab=1 -p 8500:8500 -p 8600:8600/udp hashicorp/consul agent -dev -client=0.0.0.0\nsleep 6\nfor i in 1 2; do curl -s -X PUT localhost:8500/v1/agent/service/register -d \"{\\\"Name\\\":\\\"web\\\",\\\"ID\\\":\\\"web$i\\\",\\\"Address\\\":\\\"10.0.0.$i\\\",\\\"Port\\\":80,\\\"Check\\\":{\\\"TTL\\\":\\\"300s\\\"}}\"; done\ndig @127.0.0.1 -p 8600 web.service.consul +short",
+     "where": "host"
+    },
+    {
+     "desc": "Make web1 pass its check",
+     "cmd": "curl -s -X PUT localhost:8500/v1/agent/check/pass/service:web1; dig @127.0.0.1 -p 8600 web.service.consul +short; curl -s 'localhost:8500/v1/health/service/web?passing' | grep -o '\"Address\":\"10[^\"]*\"' | sort -u",
+     "where": "host"
+    },
+    {
+     "desc": "Ask the wrong port and list members",
+     "cmd": "dig @127.0.0.1 -p 8500 web.service.consul +time=2 +tries=1; docker exec {name}--consul consul members",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output.",
+   "focus": [],
+   "expect": "At first no address is returned (both checks are critical). After web1 passes, only 10.0.0.1 is returned. Port 8500 is the HTTP API, so DNS on it times out.",
+   "explain": "Consul answers DNS on 8600 and HTTP on 8500. A service whose health check is critical is left out of the DNS answer, so traffic does not go to it. If every instance is critical the answer is empty, not an error.",
+   "cleanup": []
+  }
+ ],
+ "ideas": [
+  "502 and 504 from a keep-alive time mismatch (nginx and an app in two containers)",
+  "liveness, startup and readiness probes; taints and tolerations; QoS classes and eviction order",
+  "Database connection pool waits and pool size",
+  "MTU black holes, the 5 second DNS delay, ndots and search domains, TCP versus UDP",
+  "TIME_WAIT and CLOSE_WAIT",
+  "Java heap versus memory outside the heap, thread dumps, deciding whether it is a leak",
+  "load average (I/O wait), CPU steal, zram, swappiness",
+  "Permissions (directory x bit, chmod, sticky bit), hard and symbolic links, the trailing slash in rsync, exit codes 128 plus signal"
+ ]
+}
