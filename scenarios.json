@@ -1136,6 +1136,63 @@
    ]
   },
   {
+   "id": "eviction-night-report",
+   "title": "Case: the nightly report that dies",
+   "category": "Containers, Kubernetes, middleware",
+   "template": "kind",
+   "status": "draft",
+   "summary": "A customer case to solve one clue at a time. Run a step, then decide what to look at next before running the following one.",
+   "reproduces": "A search service is already running on the node. Then the nightly report job starts and loads its tables one by one.",
+   "problem": "Customer: 'The nightly report job dies halfway. There is no result file in the morning. We changed neither code nor settings.' Before each clue step, say what you expect to see.",
+   "steps": [
+    {
+     "desc": "Background: the search service starts (requests 700Mi, holds about 500Mi, no limit)",
+     "cmd": "kubectl run search-engine --image=python:3.12-slim --restart=Never --overrides='{\"spec\": {\"containers\": [{\"name\": \"search-engine\", \"image\": \"python:3.12-slim\", \"command\": [\"python\", \"-u\", \"-c\", \"import time\\nx=b\\\"x\\\"*(500<<20)\\nprint(\\\"index ready\\\")\\ntime.sleep(900)\"], \"resources\": {\"requests\": {\"memory\": \"700Mi\"}}}]}}'\nkubectl wait --for=condition=Ready pod/search-engine --timeout=180s",
+     "where": "host"
+    },
+    {
+     "desc": "Set the stage: give the node only about 200Mi of headroom above the hard eviction threshold",
+     "cmd": "N=memlab-control-plane\nsleep 15\nA=$(kubectl get --raw /api/v1/nodes/memlab-control-plane/proxy/stats/summary | python3 -c \"import sys,json;print(json.load(sys.stdin)['node']['memory']['availableBytes']>>20)\")\nT=$((A-200))\necho \"available=${A}Mi  eviction threshold=${T}Mi\"\ndocker exec $N sed -i '/memory.available:/d' /var/lib/kubelet/config.yaml\ndocker exec $N sed -i \"/^evictionHard:/a\\\\  memory.available: \\\"${T}Mi\\\"\" /var/lib/kubelet/config.yaml\ndocker exec $N grep -A4 '^evictionHard' /var/lib/kubelet/config.yaml\ndocker exec $N systemctl restart kubelet\nsleep 5\nkubectl wait --for=condition=Ready node/$N --timeout=90s",
+     "where": "host"
+    },
+    {
+     "desc": "Night: the report job starts (requests 64Mi, grows to about 400Mi)",
+     "cmd": "kubectl run nightly-report --image=python:3.12-slim --restart=Never --overrides='{\"spec\": {\"containers\": [{\"name\": \"nightly-report\", \"image\": \"python:3.12-slim\", \"command\": [\"python\", \"-u\", \"-c\", \"import time\\nx=[]\\nfor i in range(8):\\n x.append(b\\\"x\\\"*(50<<20))\\n print(\\\"loading table\\\",i+1,\\\"/ 8\\\")\\n time.sleep(2)\\ntime.sleep(600)\"], \"resources\": {\"requests\": {\"memory\": \"64Mi\"}}}]}}'\nsleep 45\nkubectl get pods",
+     "where": "host"
+    },
+    {
+     "desc": "Clue 1: describe the pod",
+     "cmd": "kubectl describe pod nightly-report",
+     "where": "host"
+    },
+    {
+     "desc": "Clue 2: the job's log",
+     "cmd": "kubectl logs nightly-report || echo '(no log left)'",
+     "where": "host"
+    },
+    {
+     "desc": "Clue 3: describe the node",
+     "cmd": "kubectl describe node memlab-control-plane | sed -n '/^Conditions:/,$p'",
+     "where": "host"
+    },
+    {
+     "desc": "Clue 4: how much each pod uses right now",
+     "cmd": "kubectl get --raw /api/v1/nodes/memlab-control-plane/proxy/stats/summary | python3 -c \"import sys,json\nd=json.load(sys.stdin)\nprint('node workingSet Mi', d['node']['memory']['workingSetBytes']>>20, '| available Mi', d['node']['memory']['availableBytes']>>20)\n[print(p['podRef']['name'], p.get('memory',{}).get('workingSetBytes',0)>>20, 'Mi') for p in d['pods'] if p['podRef']['namespace']=='default']\"",
+     "where": "host"
+    }
+   ],
+   "watch": "Step output. Read the Reason and Message of the pod, then MemoryPressure, the requests table and the Events of the node.",
+   "focus": [],
+   "expect": "nightly-report ends as Evicted although search-engine uses more memory. The message says the node was low on memory and that the job was using more than its request.",
+   "explain": "The kubelet compares memory.available (capacity minus working set) with the threshold. When it is lower, it ranks pods by whether usage exceeds the request, then by priority, then by how far above the request they are. search-engine uses more in total but stays within its request, so the report job goes first. Clue 4 shows the values of now, not of the moment of the eviction. Ways out: run the job at another time (it can overlap again later), or set its request to the real peak (it may then stay Pending when no node has room).",
+   "cleanup": [
+    {
+     "cmd": "kubectl delete pod search-engine nightly-report --ignore-not-found",
+     "where": "host"
+    }
+   ]
+  },
+  {
    "id": "fsgroup-ids",
    "title": "fsGroup and the four IDs",
    "category": "Containers, Kubernetes, middleware",
