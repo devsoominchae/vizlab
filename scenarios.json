@@ -80,6 +80,16 @@
   "host-docker": {
    "label": "Separate containers started with the docker command on your Mac",
    "kind": "host-docker"
+  },
+  "jvm": {
+   "label": "Java 21 JDK, memory limit 512 MB, no swap",
+   "kind": "docker",
+   "image": "eclipse-temurin:21-jdk",
+   "args": [
+    "--memory=512m",
+    "--memory-swap=512m"
+   ],
+   "prep": []
   }
  },
  "scenarios": [
@@ -1140,7 +1150,7 @@
    "title": "Case: the nightly report that dies",
    "category": "Containers, Kubernetes, middleware",
    "template": "kind",
-   "status": "draft",
+   "status": "verified",
    "summary": "A customer case to solve one clue at a time. Run a step, then decide what to look at next before running the following one.",
    "reproduces": "A search service is already running on the node. Then the nightly report job starts and loads its tables one by one.",
    "problem": "Customer: 'The nightly report job dies halfway. There is no result file in the morning. We changed neither code nor settings.' Before each clue step, say what you expect to see.",
@@ -1425,6 +1435,111 @@
    "focus": [],
    "expect": "At first no address is returned (both checks are critical). After web1 passes, only 10.0.0.1 is returned. Port 8500 is the HTTP API, so DNS on it times out.",
    "explain": "Consul answers DNS on 8600 and HTTP on 8500. A service whose health check is critical is left out of the DNS answer, so traffic does not go to it. If every instance is critical the answer is empty, not an error.",
+   "cleanup": []
+  },
+  {
+   "id": "free-keeps-rss",
+   "title": "free() but RSS stays",
+   "category": "Memory",
+   "template": "mem",
+   "status": "draft",
+   "summary": "See when freed memory goes back to the kernel and when glibc keeps it.",
+   "reproduces": "A process frees 150,000 small blocks except the last one, then frees two large blocks.",
+   "problem": "Customer: 'We free the memory but RSS does not go down. Is it a leak?' Guess the RSS after each line before running the step.",
+   "steps": [
+    {
+     "desc": "Write the helper file",
+     "cmd": "cat > /root/m.py <<'EOF'\nimport ctypes as C, time\nL = C.CDLL(None)\nL.malloc.restype = C.c_void_p; L.malloc.argtypes = [C.c_size_t]\nL.free.argtypes = [C.c_void_p]; L.memset.argtypes = [C.c_void_p, C.c_int, C.c_size_t]\ndef rss(t):\n    kb = [l.split()[1] for l in open('/proc/self/status') if l.startswith('VmRSS')][0]\n    print(f'{t:28} RSS {int(kb)//1024} MB', flush=True); time.sleep(3)\ndef get(n, size):\n    p = [L.malloc(size) for _ in range(n)]\n    for x in p: L.memset(x, 1, size)\n    return p\nEOF\necho ready"
+    },
+    {
+     "desc": "150,000 x 1 KB, free all but the last one, then malloc_trim",
+     "cmd": "cd /root && python3 - <<'EOF'\nfrom m import *\nrss('start'); p = get(150000, 1024); rss('got 150000 x 1 KB')\nfor x in p[:-1]: L.free(x)\nrss('freed all but the last')\nL.malloc_trim(0); rss('after malloc_trim(0)')\nEOF"
+    },
+    {
+     "desc": "2 x 50 MB in a fresh process, then free them",
+     "cmd": "cd /root && python3 - <<'EOF'\nfrom m import *\nrss('start'); b = get(2, 50 << 20); rss('got 2 x 50 MB')\nfor x in b: L.free(x)\nrss('freed')\nEOF"
+    },
+    {
+     "desc": "The trap: 2 x 50 MB when the heap already has a big hole",
+     "cmd": "cd /root && python3 - <<'EOF'\nfrom m import *\np = get(150000, 1024)\nfor x in p[:-1]: L.free(x)\nrss('small blocks freed'); b = get(2, 50 << 20); rss('got 2 x 50 MB')\nfor x in b: L.free(x)\nrss('freed')\nEOF"
+    }
+   ],
+   "watch": "Step output (RSS) and Container: Memory (anon).",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "Step 2: RSS stays near 165 MB after free and drops to about 20 MB only after malloc_trim. Step 3: RSS drops right after free. Step 4: RSS does not drop, even for the 50 MB blocks.",
+   "explain": "Small blocks come from the heap and free() gives them back to glibc, not to the kernel. A block that is still in use at the top of the heap stops the automatic trim. A large request normally uses mmap and is returned at once, but only when no free chunk in the heap can hold it (step 4).",
+   "cleanup": []
+  },
+  {
+   "id": "glibc-arenas",
+   "title": "glibc arenas: same work, more memory",
+   "category": "Memory",
+   "template": "mem",
+   "status": "draft",
+   "summary": "The same allocations on 1 thread and on 8 threads.",
+   "reproduces": "20,000 x 1 KB allocated and freed (except the last block) 8 times, on one thread or on eight living threads.",
+   "problem": "Customer: 'RSS grew a lot after we added threads. We cannot change the code.'",
+   "steps": [
+    {
+     "desc": "Write the program",
+     "cmd": "cat > /root/m.py <<'EOF'\nimport ctypes as C, time\nL = C.CDLL(None)\nL.malloc.restype = C.c_void_p; L.malloc.argtypes = [C.c_size_t]\nL.free.argtypes = [C.c_void_p]; L.memset.argtypes = [C.c_void_p, C.c_int, C.c_size_t]\ndef rss(t):\n    kb = [l.split()[1] for l in open('/proc/self/status') if l.startswith('VmRSS')][0]\n    print(f'{t:28} RSS {int(kb)//1024} MB', flush=True); time.sleep(3)\ndef get(n, size):\n    p = [L.malloc(size) for _ in range(n)]\n    for x in p: L.memset(x, 1, size)\n    return p\nEOF\ncat > /root/arena.py <<'EOF'\nimport sys, threading\nfrom m import *\ndef job():\n    p = get(20000, 1024)\n    for x in p[:-1]: L.free(x)\ndef worker(done):\n    job(); done.set(); stay.wait()\nstay = threading.Event()\nfor i in range(8):\n    if sys.argv[1] == '1': job()\n    else:\n        d = threading.Event(); threading.Thread(target=worker, args=(d,), daemon=True).start(); d.wait()\nrss('threads=' + sys.argv[1])\ntime.sleep(3)\nEOF\necho ready"
+    },
+    {
+     "desc": "1 thread does the job 8 times",
+     "cmd": "python3 /root/arena.py 1"
+    },
+    {
+     "desc": "8 threads do it once each",
+     "cmd": "python3 /root/arena.py 8"
+    },
+    {
+     "desc": "8 threads with MALLOC_ARENA_MAX=1",
+     "cmd": "MALLOC_ARENA_MAX=1 python3 /root/arena.py 8"
+    }
+   ],
+   "watch": "Step output (RSS) and Container: Memory (anon).",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "8 threads use about 140 MB more than 1 thread. With MALLOC_ARENA_MAX=1 the difference disappears.",
+   "explain": "glibc gives threads separate arenas so they do not wait for one lock. Free space in one arena is not used by threads on another arena. Fewer arenas save memory but add lock contention.",
+   "cleanup": []
+  },
+  {
+   "id": "jvm-thread-leak",
+   "title": "Case: the Java thread leak",
+   "category": "Memory",
+   "template": "jvm",
+   "status": "draft",
+   "summary": "Follow NMT and a thread dump to a pool that is never shut down.",
+   "reproduces": "A Java program creates a new thread pool for every 'request' and never shuts it down.",
+   "problem": "Customer: 'Memory and thread count keep growing, but the heap graph is flat.' Before each step, say what you would check.",
+   "steps": [
+    {
+     "desc": "Write the program",
+     "cmd": "cat > /root/Leak.java <<'EOF'\nimport java.util.concurrent.*;\n\npublic class Leak {\n    public static void main(String[] args) throws Exception {\n        Thread.sleep(20000);\n        for (int i = 1; i <= 500; i++) {\n            ExecutorService pool = Executors.newFixedThreadPool(1);\n            pool.submit(() -> { });\n            Thread.sleep(20);\n        }\n        System.out.println(\"500 requests handled\");\n        Thread.sleep(600000);\n    }\n}\nEOF\necho ready"
+    },
+    {
+     "desc": "Start the app and take an NMT baseline",
+     "cmd": "cd /root && nohup java -Xmx256m -Xss1m -XX:NativeMemoryTracking=summary Leak.java > leak.log 2>&1 &\necho $! > /root/leak.pid; sleep 8\nP=$(cat /root/leak.pid); jcmd $P VM.native_memory baseline; grep -E 'VmRSS|Threads' /proc/$P/status"
+    },
+    {
+     "desc": "Clue 1: 30 s later, what grew?",
+     "cmd": "sleep 30; P=$(cat /root/leak.pid); jcmd $P VM.native_memory summary.diff | grep -E -A3 '^Total|Java Heap \\(|Thread \\('; grep -E 'VmRSS|Threads' /proc/$P/status"
+    },
+    {
+     "desc": "Clue 2: thread dump",
+     "cmd": "P=$(cat /root/leak.pid); jcmd $P Thread.print > /root/dump.txt; echo \"pool threads: $(grep -c '^\"pool-' /root/dump.txt)\"; grep -A8 '^\"pool-500-' /root/dump.txt"
+    }
+   ],
+   "watch": "Step output: Thread reserved and count, then the thread names.",
+   "focus": [
+    "Memory (MB)"
+   ],
+   "expect": "Threads go from about 20 to about 520. Thread reserved grows by about 500 MB, but committed and RSS grow only by about 50 MB because idle stacks are barely touched. The dump shows pool-1 ... pool-500, all waiting.",
+   "explain": "Each request made a pool that was never shut down. Create one pool and reuse it. In NMT look at the thread count and reserved, not only committed.",
    "cleanup": []
   }
  ],
